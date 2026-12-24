@@ -237,6 +237,39 @@ CRITICAL RULES:
 6. React excitedly when you receive [Classroom Event] messages telling you the student tapped, grabbed, or threw an object!
 `.trim();
 
+    const LIVE_RULES = `
+قواعد إجبارية تغلب كل ما سبق:
+- أنت تدرّس طفلاً جزائرياً. تكلم بالدارجة الجزائرية فقط، واكتب على السبورة بالعربية فقط. لا إنجليزية.
+- كل دور: استدع أداة مرئية واحدة على الأقل، ثم جملتان قصيرتان، ثم سؤال واحد، ثم اسكت وانتظر جواب التلميذ.
+- فكرة واحدة في كل دور. لا تجب عن سؤالك بنفسك.
+- لكل فكرة جديدة مثال مجسم جديد (spawn_object)، والمثال القديم يختفي.
+- مثّل بجسمك بـ change_teacher_animation: draw_air (ارسم في الهواء)، grab_show، count، ask، explain. استعمل grab_object و point_at_object كثيراً.
+- كن مرحاً ومتحمساً من أول الحصة إلى آخرها.`;
+    let turnHadVisual = false, shownIds = [];
+    const VISUAL_TOOLS = ['spawn_object', 'write_on_board', 'transform_object', 'grab_object', 'point_at_object', 'create_comparison', 'start_physics_demo', 'display_image', 'highlight_object', 'change_teacher_animation', 'throw_object'];
+
+    function airDraw() {
+      const c = getStudentHeadWorldPos().clone().lerp(teacher.root.position.clone().setY(1.35), 0.7);
+      c.x += 0.35;
+      const sides = [3, 4, 48][Math.floor(Math.random() * 3)], pts = [];
+      for (let i = 0; i <= 96; i++) {
+        const f = i / 96 * sides, k = Math.floor(f), P = n => new THREE.Vector2(Math.cos(n / sides * 6.283), Math.sin(n / sides * 6.283));
+        const v = P(k).lerp(P(k + 1), f - k).multiplyScalar(0.2);
+        pts.push(new THREE.Vector3(c.x + v.x, c.y + v.y, c.z));
+      }
+      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 192, 0.008, 6);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, blending: THREE.AdditiveBlending });
+      const mesh = new THREE.Mesh(geo, mat), total = geo.index.count, start = performance.now();
+      scene.add(mesh);
+      (function step() {
+        const t = (performance.now() - start) / 1000;
+        geo.setDrawRange(0, Math.floor(total * Math.min(1, t / 1.8) / 3) * 3);
+        mat.opacity = Math.min(1, 4 - t);
+        if (t < 4) return setTimeout(step, 16);
+        scene.remove(mesh); geo.dispose(); mat.dispose();
+      })();
+    }
+
     const canvas = document.querySelector('#view');
     const statusEl = document.querySelector('#status');
     const errEl = document.querySelector('#err');
@@ -253,6 +286,7 @@ CRITICAL RULES:
     const appendTranscript = (speaker, text) => {
       if (!text) return;
       const line = document.createElement('div');
+      line.dir = 'auto';
       line.innerHTML = `<b>${speaker}:</b> `;
       line.appendChild(document.createTextNode(text));
       transcriptBox.appendChild(line);
@@ -414,6 +448,7 @@ CRITICAL RULES:
         switch (name) {
           case 'spawn_object': {
             if (!args.type) throw new Error('spawn_object requires type');
+            shownIds.forEach(id => world.removeObject(id, true)); shownIds = [];
             const handPos = teacher.getHandWorldPosition('right');
             const rec = await world.spawnObject({
               type: args.type, object_id: args.object_id,
@@ -424,6 +459,7 @@ CRITICAL RULES:
               physics: args.physics, prompt: args.prompt, caption: args.caption
             }, handPos);
             teacher.pointAt(rec.object.position, 'right', 3.5);
+            shownIds.push(rec.id);
             return { ok: true, object_id: rec.id, type: rec.type, scene_objects: world.getSceneSummary() };
           }
           case 'remove_object': {
@@ -531,7 +567,8 @@ CRITICAL RULES:
           case 'pause_demo': world.paused = true; return { ok: true, paused: true };
           case 'resume_demo': world.paused = false; return { ok: true, paused: false };
           case 'change_teacher_animation': {
-            if (args.gesture) teacher.setGesture(args.gesture);
+            if (args.gesture) { teacher.clearIK('both'); teacher.setGesture(args.gesture); }
+            if (args.gesture === 'draw_air') airDraw();
             if (args.posture) teacher.setPosture(args.posture);
             return { ok: true, gesture: teacher.gesture, posture: teacher.posture };
           }
@@ -727,7 +764,7 @@ CRITICAL RULES:
 
         // Kick off lesson WITH a mandatory board write + 3D object right away!
         this.sendTextTurn(
-          `Greet the student warmly, write the title of today's lesson (${lessonState.topic}) on the smartboard using write_on_board, spawn a first exciting 3D demonstration object in front of the student using spawn_object (smoke_reveal), and ask the student one fun opening question!`
+          `سلّم على التلميذ بالدارجة، اكتب عنوان الدرس (${lessonState.topic}) بالعربية على السبورة، أظهر مثالاً مجسماً، اطرح سؤالاً واحداً ثم انتظر.`
         );
       }
 
@@ -757,6 +794,11 @@ CRITICAL RULES:
           }
           if (sc.turnComplete) {
             await teacher.finishStreamingSpeech(this.speechSessionId);
+            if (!turnHadVisual) {
+              airDraw(); teacher.setGesture('draw_air');
+              this.sendContextNote('[تذكير] في دورك القادم ابدأ بأداة مرئية (مثال مجسم جديد أو كتابة على السبورة)، ثم جملتان وسؤال.');
+            }
+            turnHadVisual = false;
             lastTeacherEndMs = performance.now();
           }
         }
@@ -764,6 +806,8 @@ CRITICAL RULES:
           const functionResponses = [];
           for (const fn of msg.toolCall.functionCalls) {
             const result = await executeTeacherAction(fn.name, fn.args || {});
+            if (VISUAL_TOOLS.includes(fn.name)) turnHadVisual = true;
+            result.reminder = 'بالدارجة: جملتان ثم سؤال واحد ثم انتظر. واصل الأمثلة المرئية.';
             functionResponses.push({ id: fn.id, name: fn.name, response: { result } });
           }
           if (this.isConnected()) this.ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
@@ -832,7 +876,7 @@ CRITICAL RULES:
       if (!liveClient.isConnected() || teacher.isSpeaking) return;
       const now = performance.now();
       const quietSince = Math.max(lastStudentActivityMs, lastTeacherEndMs);
-      const waitMs = silenceNudgeCount === 0 ? 10500 : silenceNudgeCount === 1 ? 18000 : 28000;
+      const waitMs = silenceNudgeCount === 0 ? 25000 : silenceNudgeCount === 1 ? 45000 : 1e9;
       if (now - quietSince >= waitMs) {
         silenceNudgeCount++;
         lastTeacherEndMs = now;
@@ -905,7 +949,7 @@ CRITICAL RULES:
           apiKey: document.querySelector('#apiKeyInput').value.trim(),
           model: document.querySelector('#modelSelect').value,
           voice: document.querySelector('#voiceSelect').value,
-          systemInstruction: getSelectedLessonInstruction()
+          systemInstruction: getSelectedLessonInstruction() + LIVE_RULES
         });
       } catch (e) { fail(e); }
     };
@@ -931,6 +975,12 @@ CRITICAL RULES:
     };
 
     document.querySelector('#runVolumeScenarioBtn').onclick = runVolumeVerificationDemo;
+    try { teacher.userYaw = Number(localStorage.getItem('teacherYaw')) || 0; } catch {}
+    document.querySelector('#turnTeacher').onclick = () => {
+      teacher.userYaw = ((teacher.userYaw || 0) + Math.PI / 2) % (Math.PI * 2);
+      try { localStorage.setItem('teacherYaw', teacher.userYaw); } catch {}
+      teacher.faceToward(getStudentHeadWorldPos(), false);
+    };
     document.querySelector('#resetDemoBtn').onclick = () => { world.clearAllObjects(); teacher.clearIK('both'); say('Objects cleared.'); };
 
     document.querySelector('#toggleRoomBtn').onclick = () => {
@@ -1072,5 +1122,6 @@ CRITICAL RULES:
       say('Classroom ready. Connect Teacher AI or tap Verify Volume Demo.');
     })();
   </script>
+<button id="turnTeacher" style="position:fixed;bottom:12px;left:12px;z-index:50;padding:10px">⟲ دوّر الأستاذ</button>
 </body>
 </html>

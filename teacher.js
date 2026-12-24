@@ -824,6 +824,43 @@ function solveArmIKHierarchical(skel, localQ, localT, sideSuffix, targetLocalPos
 /**
  * Multi-layer hierarchical compositor with smooth pose blending from previous clip!
  */
+function liveMotion(skel, Q, T, g, t, shR, shL, ikR, ikL) {
+  const { up, left, right, fwd } = skel.basis, S = Math.sin;
+  const w = S(t * 3.1) * 0.6 + S(t * 1.7 + 1) * 0.4;
+  let R = [0.3 + 0.05 * w, 0.12 + 0.08 * S(t * 2.2), -0.2 + 0.09 * w];
+  let L = [0.26, 0.1 - 0.06 * S(t * 1.9), -0.27 + 0.07 * S(t * 2.6)];
+  if (g === 'ask') R = L = [0.3, 0.23, -0.2 + 0.03 * w];
+  if (g === 'draw_air') { R = [0.4, 0.12 + 0.17 * Math.cos(t * 3), -0.02 + 0.17 * S(t * 3)]; L = null; }
+  if (g === 'count') R = [0.28, 0.1, 0.02 + 0.06 * Math.max(0, S(t * 6))];
+  if (g === 'grab_show') {
+    const K = [[0.48, 0.08, -0.3], [0.24, 0, -0.12], [0.45, 0.2, 0], [0.45, 0.2, 0]];
+    const p = (t % 4), i = Math.floor(p), u = (p - i) * (p - i) * (3 - 2 * (p - i));
+    R = L = K[i].map((v, k) => v + (K[(i + 1) % 4][k] - v) * u);
+  }
+  const at = (sh, side, v) => sh.clone().addScaledVector(fwd, v[0]).addScaledVector(side, v[1]).addScaledVector(up, v[2]);
+  if (ikR < 0.2) solveArmIKHierarchical(skel, Q, T, '_r', at(shR, right, R), 0.9);
+  if (L && ikL < 0.2) solveArmIKHierarchical(skel, Q, T, '_l', at(shL, left, L), 0.85);
+  const turn = (name, axis, ang) => {
+    const n = skel.tgtByName.get(name);
+    if (n !== undefined) rotateJointToWorldDelta(skel, Q, T, n, new THREE.Quaternion().setFromAxisAngle(axis, ang));
+  };
+  turn('spine_02', up, 0.07 * S(t * 1.3));
+  turn('head', fwd, (g === 'ask' ? 0.12 : 0.04) * S(t * 1.1));
+  turn('head', left, 0.05 * S(t * 4.2));
+}
+
+function curlFingers(skel, Q, T, sfx) {
+  const { up, fwd } = skel.basis;
+  const d1 = up.clone().multiplyScalar(-1).addScaledVector(fwd, -0.2).normalize();
+  const d2 = fwd.clone().multiplyScalar(-1).addScaledVector(up, -0.3).normalize();
+  for (const f of ['middle', 'ring', 'pinky']) {
+    const [a, b, c] = [1, 2, 3].map(k => skel.tgtByName.get(`${f}_0${k}${sfx}`));
+    if (c === undefined) continue;
+    aimBoneWorld(skel, Q, T, a, b, d1, 0.65);
+    aimBoneWorld(skel, Q, T, b, c, d2, 0.65);
+  }
+}
+
 export function buildCombinedClip(skel, {
   fbxCtx = null,
   fbxTimeOffset = 0,
@@ -931,8 +968,8 @@ export function buildCombinedClip(skel, {
       }
     } else {
       // Natural human standing posture with subtle breathing & weight shift
-      const breath = Math.sin(gt * 1.9) * 0.022;
-      const sway = Math.sin(gt * 0.75) * 0.026;
+      const breath = Math.sin(gt * Math.PI / 2) * 0.022;
+      const sway = Math.sin(gt * Math.PI / 4) * 0.026;
       const qBreath = new THREE.Quaternion().setFromAxisAngle(left, breath);
       const qSway = new THREE.Quaternion().setFromAxisAngle(fwd, sway);
       rotateJointToWorldDelta(skel, localQ, localT, spine2N, qBreath.clone().multiply(qSway));
@@ -970,56 +1007,8 @@ export function buildCombinedClip(skel, {
       }
     }
 
-    // ---- LAYER 1: Natural Anatomical Teacher Gestures via Twist-Free IK ----
-    if (gesture !== 'neutral' && (!fbxCtx || ikRightWeight > 0.05 || ikLeftWeight > 0.05)) {
-      const waveA = Math.sin(gt * 2.8);
-      const waveB = Math.cos(gt * 2.1);
-
-      if (gesture === 'explain_open' && ikRightWeight < 0.2) {
-        const tgtR = shR0.clone()
-          .addScaledVector(fwd, 0.34 + waveB * 0.04)
-          .addScaledVector(right, 0.08 + waveA * 0.05)
-          .addScaledVector(up, -0.18 + waveA * 0.04);
-        const tgtL = shL0.clone()
-          .addScaledVector(fwd, 0.32 - waveB * 0.04)
-          .addScaledVector(left, 0.08 - waveA * 0.04)
-          .addScaledVector(up, -0.2 - waveA * 0.03);
-        solveArmIKHierarchical(skel, localQ, localT, '_r', tgtR, 0.85);
-        solveArmIKHierarchical(skel, localQ, localT, '_l', tgtL, 0.78);
-      } else if (gesture === 'raise_finger' && ikRightWeight < 0.2) {
-        const tgtR = shR0.clone()
-          .addScaledVector(fwd, 0.3)
-          .addScaledVector(right, 0.14)
-          .addScaledVector(up, 0.12 + waveA * 0.03);
-        solveArmIKHierarchical(skel, localQ, localT, '_r', tgtR, 0.9);
-      } else if (gesture === 'compare_hands') {
-        const tgtR = shR0.clone()
-          .addScaledVector(fwd, 0.38)
-          .addScaledVector(right, 0.12)
-          .addScaledVector(up, -0.12 + waveA * 0.09);
-        const tgtL = shL0.clone()
-          .addScaledVector(fwd, 0.38)
-          .addScaledVector(left, 0.12)
-          .addScaledVector(up, -0.12 - waveA * 0.09);
-        solveArmIKHierarchical(skel, localQ, localT, '_r', tgtR, 0.88);
-        solveArmIKHierarchical(skel, localQ, localT, '_l', tgtL, 0.88);
-      } else if (gesture === 'present_demo' && ikRightWeight < 0.2) {
-        const tgtR = shR0.clone()
-          .addScaledVector(fwd, 0.42)
-          .addScaledVector(right, 0.14)
-          .addScaledVector(up, -0.06 + waveB * 0.03);
-        solveArmIKHierarchical(skel, localQ, localT, '_r', tgtR, 0.9);
-      } else if (gesture === 'think') {
-        const tgtR = shR0.clone()
-          .addScaledVector(fwd, 0.24)
-          .addScaledVector(right, -0.06)
-          .addScaledVector(up, 0.08);
-        solveArmIKHierarchical(skel, localQ, localT, '_r', tgtR, 0.88);
-      } else if (gesture === 'nod_yes') {
-        const qNod = new THREE.Quaternion().setFromAxisAngle(left, Math.sin(gt * 6.0) * 0.12);
-        rotateJointToWorldDelta(skel, localQ, localT, headN, qNod);
-      }
-    }
+    if (gesture !== 'neutral') liveMotion(skel, localQ, localT, gesture, gt, shR0, shL0, ikRightWeight, ikLeftWeight);
+    if (ikRightWeight > 0.2 || gesture === 'draw_air' || gesture === 'count') curlFingers(skel, localQ, localT, '_r');
 
     // ---- LAYER 2: Explicit Object/Board IK Targets (overrides gesture arm cleanly) ----
     if (ikRightWeight > 0.02 && ikRightLocal) {
@@ -1329,7 +1318,7 @@ export class TeacherController {
       locomotionSpeed: this.isWalking ? this.walkSpeed : 0,
       posture: this.isWalking ? 'walk' : this.posture,
       gesture: this.gesture,
-      gestureTimeOffset: this.bodyClock,
+      gestureTimeOffset: track ? (this._motionT || 0) : 0,
       ikRightLocal: this._worldToLocal(this.ikRightWorld),
       ikRightWeight: this.ikRightWeight,
       ikLeftLocal: this._worldToLocal(this.ikLeftWorld),
@@ -1337,12 +1326,13 @@ export class TeacherController {
       gazeLocal: this._worldToLocal(this.gazeWorld),
       gazeWeight: this.gazeWeight,
       prevEndPose: this._lastEndPose,
-      blendInDuration: this._lastEndPose ? blendIn : 0
+      blendInDuration: this._lastEndPose ? Math.min(0.45, duration * 0.7) : 0
     });
 
     this._lastEndPose = res.endPose;
-    if (res.lastHandRight.lengthSq() > 0.001) this.rightHandAnchor.position.copy(res.lastHandRight);
-    if (res.lastHandLeft.lengthSq() > 0.001) this.leftHandAnchor.position.copy(res.lastHandLeft);
+    if (track) this._motionT = (this._motionT || 0) + duration - 0.04;
+    if (res.lastHandRight.lengthSq() > 0.001) (this._handR ||= new THREE.Vector3()).copy(res.lastHandRight);
+    if (res.lastHandLeft.lengthSq() > 0.001) (this._handL ||= new THREE.Vector3()).copy(res.lastHandLeft);
     return await this.clipLoader.parseAsync(res.clipGlb);
   }
 
@@ -1350,7 +1340,7 @@ export class TeacherController {
     if (!this.vsplatModel || !this.skelData || this._isRebuildingClip) return;
     this._isRebuildingClip = true;
     try {
-      const dur = this.isWalking ? 1.15 : this.activeFbx ? Math.min(4.5, Math.max(2, this.activeFbx.ctx.fbxDuration)) : 2.6;
+      const dur = this.isWalking ? 1.15 : 8;
       const clip = await this._bakeCompositedClip({
         track: null,
         duration: dur,
@@ -1372,7 +1362,7 @@ export class TeacherController {
 
   setGesture(name = 'auto') {
     if (name === 'auto') {
-      const choices = this.gesturePool.filter(g => g !== this.lastGesture);
+      const choices = ['explain', 'ask', 'draw_air', 'count', 'grab_show'].filter(g => g !== this.lastGesture);
       name = choices[Math.floor(Math.random() * choices.length)] || 'explain_open';
     }
     this.lastGesture = name;
@@ -1391,7 +1381,10 @@ export class TeacherController {
     this.focusMode = 'board';
     this.focusTimer = duration;
     this.gazeWorld.copy(p);
-    this.faceToward(p, false);
+    this.faceToward(this.studentHeadWorld.clone().lerp(p, 0.25), false);
+    const side = this.skelData?.basis?.left;
+    if (side) hand = this._worldToLocal(p).dot(side) > 0 ? 'left' : 'right';
+    this.clearIK('both');
     this.pointAt(p, hand, duration);
     this._clipRebuildNeeded = true;
   }
@@ -1426,12 +1419,17 @@ export class TeacherController {
     this._clipRebuildNeeded = true;
   }
 
+  yawFix() {
+    const f = this.skelData?.basis?.fwd;
+    return (f ? -Math.atan2(f.x, f.z) : 0) + (this.userYaw || 0);
+  }
+
   faceToward(worldPos, immediate = false) {
     const p = worldPos?.clone ? worldPos.clone() : new THREE.Vector3(...worldPos);
     const dx = p.x - this.root.position.x;
     const dz = p.z - this.root.position.z;
     if (dx * dx + dz * dz > 1e-4) {
-      this.targetYaw = Math.atan2(dx, dz);
+      this.targetYaw = Math.atan2(dx, dz) + this.yawFix();
       if (immediate) this.root.rotation.y = this.targetYaw;
     }
   }
@@ -1602,6 +1600,9 @@ export class TeacherController {
   update(dt, elapsed, studentHeadWorld = null) {
     const safeDt = Math.min(dt, 0.05);
     this.bodyClock += safeDt;
+    const k = 1 - Math.exp(-safeDt * 7);
+    if (this._handR) this.rightHandAnchor.position.lerp(this._handR, k);
+    if (this._handL) this.leftHandAnchor.position.lerp(this._handL, k);
     this.blinkClock += safeDt;
 
     if (studentHeadWorld) {
@@ -1623,7 +1624,7 @@ export class TeacherController {
       // Continuously follow the student's head!
       const prevGaze = this.gazeWorld.clone();
       this.gazeWorld.lerp(this.studentHeadWorld, 1 - Math.exp(-safeDt * 6));
-      if (prevGaze.distanceTo(this.gazeWorld) > 0.09) {
+      if (prevGaze.distanceTo(this.gazeWorld) > 0.25) {
         this._idleRefreshTimer = Math.max(this._idleRefreshTimer, 0.01);
         this._clipRebuildNeeded = true;
       }
@@ -1651,7 +1652,7 @@ export class TeacherController {
         const step = Math.min(dist, this.walkSpeed * safeDt);
         toDest.normalize();
         this.root.position.addScaledVector(toDest, step);
-        this.targetYaw = Math.atan2(toDest.x, toDest.z);
+        this.targetYaw = Math.atan2(toDest.x, toDest.z) + this.yawFix();
       }
     }
 

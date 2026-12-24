@@ -58,6 +58,17 @@ export class SmartBoard {
     this.canvas.width = 1024;
     this.canvas.height = 528;
     this.ctx = this.canvas.getContext('2d');
+    const raw = this.ctx.fillText.bind(this.ctx);
+    this.ctx.fillText = (text, x, y, ...r) => {
+      const c = this.ctx, ar = /[\u0600-\u06FF]/.test(text);
+      c.save();
+      if (ar) {
+        c.direction = 'rtl';
+        if (c.textAlign === 'left' && x < 90) { c.textAlign = 'right'; x = c.canvas.width - x; }
+      }
+      raw(text, x, y, ...r);
+      c.restore();
+    };
 
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -112,7 +123,7 @@ export class SmartBoard {
     ctx.font = 'bold 36px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(title || 'Classroom Board', 38, 28);
+    ctx.fillText(title || 'السبورة', 38, 28);
 
     ctx.strokeStyle = 'rgba(155, 232, 208, 0.4)';
     ctx.lineWidth = 3;
@@ -122,7 +133,7 @@ export class SmartBoard {
     ctx.stroke();
   }
 
-  clear(title = 'Classroom Board', lines = []) {
+  clear(title = 'السبورة', lines = []) {
     this.state = { title, lines, formula: '', diagram: null };
     this._drawHeader(title);
     const { ctx } = this;
@@ -226,9 +237,9 @@ export class SmartBoard {
       ctx.stroke();
       ctx.fillStyle = '#ffe066';
       ctx.font = 'bold 24px system-ui, sans-serif';
-      ctx.fillText(data.lLabel || 'Length (l)', cx - 45, cy + h / 2 + 18);
-      ctx.fillText(data.hLabel || 'Height (h)', cx + w / 2 + 88, cy - 10);
-      ctx.fillText(data.wLabel || 'Width (w)', cx + w / 2 + 22, cy + h / 2 + 4);
+      ctx.fillText(data.lLabel || 'الطول', cx - 45, cy + h / 2 + 18);
+      ctx.fillText(data.hLabel || 'الارتفاع', cx + w / 2 + 88, cy - 10);
+      ctx.fillText(data.wLabel || 'العرض', cx + w / 2 + 22, cy + h / 2 + 4);
     } else if (kind === 'pyramid') {
       ctx.strokeStyle = '#ffe066';
       ctx.fillStyle = 'rgba(255, 224, 102, 0.16)';
