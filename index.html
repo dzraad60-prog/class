@@ -1,0 +1,1390 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>AI Immersive VR Teacher — WebXR Classroom</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #0b1118; color: #eef4fa; font: 14px system-ui, sans-serif;
+    }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    #hudBar {
+      position: fixed; z-index: 7; top: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; pointer-events: none;
+    }
+    #hudBar > * { pointer-events: auto; }
+    .pillBtn {
+      padding: 9px 13px; border: 1px solid #ffffff44; border-radius: 999px;
+      background: #132336e8; color: #fff; cursor: pointer; font-weight: 600;
+      backdrop-filter: blur(8px);
+    }
+    .pillBtn.active { background: #146c53ef; border-color: #7ce3c4; }
+    .pillBtn.warn { background: #7c2d12ef; border-color: #fb923c; }
+    #liveBadge {
+      padding: 7px 12px; border-radius: 999px; background: #0f1b28d9;
+      border: 1px solid #ffffff28; font-size: 12px; color: #9be8d0;
+    }
+    #panel {
+      position: fixed; z-index: 8; top: 58px; left: 12px;
+      width: min(355px, calc(100vw - 24px)); max-height: calc(100vh - 74px);
+      overflow: auto; padding: 13px; border: 1px solid #ffffff2b;
+      border-radius: 12px; background: #101923f2; backdrop-filter: blur(10px);
+    }
+    #panel.hidden { display: none; }
+    #fatal {
+      position: fixed; z-index: 20; left: 10px; right: 10px; bottom: 10px;
+      max-height: 30vh; overflow: auto; padding: 10px;
+      border: 1px solid #ff7777; border-radius: 9px;
+      background: #260f16ee; color: #ffd5d5; font: 12px/1.4 monospace;
+      white-space: pre-wrap; display: none;
+    }
+    h3 { margin: 0 0 8px; font-size: 15px; color: #7ce3c4; }
+    label { display: block; margin: 8px 0 4px; color: #b9c8d8; font-size: 12px; }
+    input:not([type=range]):not([type=checkbox]), select {
+      width: 100%; padding: 7px 8px; border-radius: 7px;
+      border: 1px solid #ffffff30; background: #080e16; color: #fff;
+    }
+    input[type=range] { width: 100%; }
+    button {
+      padding: 8px 10px; border: 1px solid #ffffff35; border-radius: 7px;
+      background: #203247; color: #fff; cursor: pointer;
+    }
+    button:hover { background: #29415c; }
+    .row { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
+    .row button { flex: 1; }
+    .rangeRow {
+      display: grid; grid-template-columns: 64px 1fr 38px;
+      gap: 6px; align-items: center; font-size: 12px; color: #b9c8d8; margin-top: 5px;
+    }
+    .small { color: #9babbc; font-size: 11px; line-height: 1.45; margin-top: 6px; }
+    #status { margin-top: 8px; color: #7ce3c4; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #err { color: #ff9b9b; font-size: 11px; white-space: pre-wrap; margin-top: 4px; }
+    #transcriptBox {
+      margin-top: 8px; padding: 8px; border-radius: 8px; background: #080e16;
+      border: 1px solid #ffffff1c; max-height: 110px; overflow: auto;
+      font-size: 11px; line-height: 1.4; color: #d6e4f0;
+    }
+    hr { border: 0; border-top: 1px solid #ffffff20; margin: 12px 0; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+        "@sparkjsdev/spark": "https://sparkjs.dev/releases/spark/2.4.0/spark.module.js",
+        "@viggle/splat-engine-three": "https://esm.sh/@viggle/splat-engine-three@0.12.0?external=three"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="fatal"></div>
+
+  <div id="hudBar">
+    <button id="toolbarToggle" class="pillBtn" type="button">☰ Tools</button>
+    <button id="connectLiveBtn" class="pillBtn" type="button">Connect Teacher AI</button>
+    <button id="micToggleBtn" class="pillBtn" type="button">🎙 Mic: Off</button>
+    <button id="enterVRBtn" class="pillBtn" type="button">Enter VR</button>
+    <span id="liveBadge">Classroom Ready</span>
+  </div>
+
+  <section id="panel" class="hidden">
+    <h3>AI VR Teacher Control Lab</h3>
+
+    <label>Lesson Subject</label>
+    <select id="lessonSelect">
+      <option value="math_volume">Mathematics — Volume of Rectangular Prism</option>
+      <option value="math_pyramid">Mathematics — Geometry: Pyramids</option>
+      <option value="english_vocab">English — Vocabulary & Prepositions</option>
+      <option value="physics_gravity">Physics — Gravity & Motion</option>
+      <option value="biology_heart">Biology — The Human Heart</option>
+    </select>
+
+    <label>Repository Base URL (for models/skeleton.glb)</label>
+    <input id="repoUrlInput" type="text" placeholder="https://raw.githubusercontent.com/USER/REPO/main/">
+
+    <label>Gemini Proxy WebSocket URL (recommended) or Ephemeral Token</label>
+    <input id="proxyUrlInput" type="text" placeholder="wss://your-proxy.workers.dev/ws">
+
+    <label>Optional Session Gemini API Key (memory-only for local testing)</label>
+    <input id="apiKeyInput" type="password" placeholder="Leave blank when using secure proxy">
+
+    <label>Live Model &amp; Voice</label>
+    <div class="row" style="margin-top:0">
+      <select id="modelSelect">
+        <option value="models/gemini-live-1">gemini-live-1 (GA)</option>
+        <option value="models/gemini-live-duplex-1">gemini-live-duplex-1 (v1beta)</option>
+        <option value="models/gemini-4-live">gemini-4-live</option>
+      </select>
+      <select id="voiceSelect">
+        <option value="Aoede">Aoede</option>
+        <option value="Fola">Fola</option>
+        <option value="Puck">Puck</option>
+        <option value="Charon">Charon</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <button id="askTextBtn" type="button">Send Prompt</button>
+      <button id="runVolumeScenarioBtn" type="button">Verify Volume Demo</button>
+    </div>
+    <input id="textPromptInput" type="text" style="margin-top:6px" placeholder="Ask the teacher a question (text fallback)...">
+
+    <div id="transcriptBox">Conversation transcript will appear here.</div>
+
+    <hr>
+    <h3>VSplat Teacher &amp; Rig Assets</h3>
+    <div class="small">Skeleton auto-loads from <code>models/skeleton.glb</code>. You can swap VSplat characters or upload overrides below.</div>
+
+    <label>VSplat Teacher File (.vsplat / .spz)</label>
+    <input id="vsplat" type="file" accept=".vsplat,.spz">
+    <label>Mixamo FBX Animation (optional)</label>
+    <input id="fbx" type="file" accept=".fbx">
+    <div class="row">
+      <button id="loadVsplat" type="button">Load VSplat + FBX</button>
+      <button id="reloadSkeleton" type="button">Reload Repo Skeleton</button>
+    </div>
+
+    <label>Override Skeleton GLB (optional)</label>
+    <input id="skeletonFile" type="file" accept=".glb,model/gltf-binary">
+
+    <label>SPZ Classroom Add-on / Sky (optional)</label>
+    <input id="spz" type="file" accept=".spz,.ply,.splat">
+    <div class="row">
+      <button id="loadSpz" type="button">Load SPZ</button>
+      <button id="flipSpz" type="button">Flip SPZ</button>
+    </div>
+
+    <label>Extra GLB Prop (optional)</label>
+    <input id="glb" type="file" accept=".glb">
+    <div class="row">
+      <button id="loadGlb" type="button">Load GLB</button>
+      <button id="resetDemoBtn" type="button">Reset Objects</button>
+    </div>
+
+    <hr>
+    <h3>Speech &amp; Lip-Sync Tuning</h3>
+    <label>Test Speech Audio File (WAV / MP3 / M4A)</label>
+    <input id="speechFile" type="file" accept="audio/*">
+    <div class="row">
+      <button id="makeSpeech" type="button">Play Audio Lip-Sync</button>
+      <button id="stopSpeech" type="button">Stop Speech</button>
+    </div>
+
+    <div class="rangeRow"><span>Jaw</span><input id="sJaw" type="range" min="0.5" max="1.8" step="0.05" value="1"><span id="sJawVal">1.00</span></div>
+    <div class="rangeRow"><span>Lips</span><input id="sLips" type="range" min="0.5" max="1.8" step="0.05" value="1"><span id="sLipsVal">1.00</span></div>
+    <div class="rangeRow"><span>Lead ms</span><input id="sLead" type="range" min="0" max="150" step="5" value="50"><span id="sLeadVal">50</span></div>
+    <div class="rangeRow"><span>Smooth</span><input id="sSmooth" type="range" min="0.4" max="2" step="0.05" value="1"><span id="sSmoothVal">1.00</span></div>
+    <label><input id="blinkOn" type="checkbox" checked style="width:auto"> Enable automatic blinking</label>
+
+    <div id="status">Initializing classroom…</div>
+    <div id="err"></div>
+  </section>
+
+  <script>
+    window.addEventListener('error', e => {
+      const x = document.getElementById('fatal');
+      if (x) { x.style.display = 'block'; x.textContent = 'Startup error: ' + (e.message || e.error || 'Unknown error'); }
+    });
+    window.addEventListener('unhandledrejection', e => {
+      const x = document.getElementById('fatal');
+      if (x) { x.style.display = 'block'; x.textContent = 'Startup error: ' + (e.reason?.stack || e.reason?.message || e.reason || 'Promise rejected'); }
+    });
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import * as SparkMod from '@sparkjsdev/spark';
+    import { VFXManager } from './vfx.js';
+    import { InteractiveWorld } from './interactive.js';
+    import { TeacherController } from './teacher.js';
+
+    // =========================================================================
+    // CONFIGURATION — Edit these for your GitHub repository & secure proxy
+    // =========================================================================
+    const APP_CONFIG = {
+      // Exact base URL where models/skeleton.glb lives (GitHub raw or relative Pages path):
+      // Example: 'https://raw.githubusercontent.com/<USER>/<REPO>/main/'
+      repoBaseUrl: './',
+      skeletonPath: 'models/skeleton.glb',
+      // Optional default VSplat URL in repo (leave empty to load via UI or set path)
+      defaultTeacherVsplatUrl: '',
+      // Secure WebSocket proxy endpoint (recommended for GitHub Pages deployment)
+      geminiProxyWsUrl: '',
+      // Optional external image generator endpoint
+      imageGeneratorUrl: ''
+    };
+
+    const canvas = document.querySelector('#view');
+    const statusEl = document.querySelector('#status');
+    const errEl = document.querySelector('#err');
+    const liveBadge = document.querySelector('#liveBadge');
+    const transcriptBox = document.querySelector('#transcriptBox');
+
+    const say = msg => {
+      statusEl.textContent = msg;
+      liveBadge.textContent = msg.slice(0, 48);
+    };
+    const fail = err => {
+      const msg = String(err?.stack || err?.message || err);
+      errEl.textContent = msg;
+      say('Error: ' + String(err?.message || err));
+      console.error(err);
+    };
+    const appendTranscript = (speaker, text) => {
+      if (!text) return;
+      const line = document.createElement('div');
+      line.innerHTML = `<b>${speaker}:</b> `;
+      line.appendChild(document.createTextNode(text));
+      transcriptBox.appendChild(line);
+      transcriptBox.scrollTop = transcriptBox.scrollHeight;
+    };
+
+    // =========================================================================
+    // 1. THREE.JS + SPARK RENDERER + WEBXR SETUP (Preserved foundation)
+    // =========================================================================
+    const isQuest = /Quest|Oculus|Android/i.test(navigator.userAgent);
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
+      stencil: false,
+      depth: true
+    });
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, isQuest ? 1.15 : 1.25));
+    renderer.setSize(innerWidth, innerHeight, false);
+    renderer.setClearColor(0x0b1118, 1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xd7e7f5);
+
+    const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.05, 120);
+    camera.position.set(0, 1.48, 1.15);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.target.set(-0.2, 1.32, -1.65);
+    controls.update();
+
+    scene.add(new THREE.HemisphereLight(0xfffaf0, 0x4b5563, 1.35));
+    const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.35);
+    keyLight.position.set(-2.5, 4.5, 2.5);
+    scene.add(keyLight);
+
+    const { SparkRenderer, SplatMesh } = SparkMod;
+    let spark = null;
+    try {
+      spark = new SparkRenderer({
+        renderer,
+        preUpdate: true,
+        sortRadial: true,
+        minSortIntervalMs: 30,
+        maxStdDev: Math.sqrt(2.2),
+        maxPixelRadius: 68,
+        minAlpha: 5 / 255,
+        clipXY: 1.18,
+        lodSplatCount: isQuest ? 260000 : 380000,
+        lodSplatScale: 1,
+        lodRenderScale: 1,
+        coneFov0: 76,
+        coneFov: 112,
+        coneFoveate: 1,
+        outsideFoveate: 0.4,
+        behindFoveate: 0.14,
+        focalAdjustment: 1,
+        preBlurAmount: 0,
+        blurAmount: 0,
+        pagedExtSplats: true,
+        maxSh: 1
+      });
+      spark.renderOrder = -10;
+      scene.add(spark);
+    } catch (e) {
+      fail(e);
+    }
+
+    function tunePerformance(dtMs, now) {
+      if (!spark || now - (tunePerformance.last || 0) < 4000) return;
+      tunePerformance.samples = (tunePerformance.samples || 0) + 1;
+      if (dtMs > 18) tunePerformance.slow = (tunePerformance.slow || 0) + 1;
+      if (tunePerformance.samples < 90) return;
+      if ((tunePerformance.slow || 0) / tunePerformance.samples > 0.3) {
+        spark.lodSplatCount = Math.max(150000, spark.lodSplatCount - 35000);
+        spark.minSortIntervalMs = Math.min(54, spark.minSortIntervalMs + 4);
+        spark.maxPixelRadius = Math.max(48, spark.maxPixelRadius - 4);
+      }
+      tunePerformance.samples = 0;
+      tunePerformance.slow = 0;
+      tunePerformance.last = now;
+    }
+
+    // =========================================================================
+    // 2. INITIALIZE CLASSROOM, VFX, AND TEACHER EMBODIMENT
+    // =========================================================================
+    const vfx = new VFXManager(scene, { questMode: isQuest });
+    const world = new InteractiveWorld(scene, vfx, {
+      imageGeneratorUrl: APP_CONFIG.imageGeneratorUrl,
+      onObjectEvent: (evt, data) => {
+        if (evt === 'student_grab' && liveClient.isConnected()) {
+          liveClient.sendContextNote(`[Classroom Event] Student grabbed ${data.object_id} with controller ${data.hand}.`);
+        } else if (evt === 'student_release' && liveClient.isConnected()) {
+          liveClient.sendContextNote(`[Classroom Event] Student released ${data.object_id} (speed=${data.speed.toFixed(2)} m/s).`);
+        }
+      }
+    });
+    world.setupVRControllers(renderer);
+
+    const teacher = new TeacherController(scene, {
+      repoBaseUrl: APP_CONFIG.repoBaseUrl,
+      skeletonPath: APP_CONFIG.skeletonPath,
+      onStatus: say,
+      onError: fail
+    });
+
+    // =========================================================================
+    // 3. LESSON STATE & PEDAGOGY LOADER (lessons.txt)
+    // =========================================================================
+    let lessonsRawText = '';
+    const lessonState = {
+      subject: 'Mathematics',
+      topic: 'Volume of a rectangular prism',
+      stage: 'introduction',
+      conceptsExplained: [],
+      conceptsUnderstood: [],
+      conceptsNeedingRevision: [],
+      studentNotes: [],
+      mistakeCount: 0
+    };
+
+    async function loadLessonsConfig() {
+      try {
+        const res = await fetch('./lessons.txt');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        lessonsRawText = await res.text();
+        say('Loaded lessons.txt curriculum & teacher instructions.');
+      } catch (e) {
+        fail(new Error('Could not load lessons.txt: ' + e.message));
+      }
+    }
+
+    function getSelectedLessonInstruction() {
+      const key = document.querySelector('#lessonSelect').value;
+      const map = {
+        math_volume: { subject: 'Mathematics', topic: 'Volume of a rectangular prism' },
+        math_pyramid: { subject: 'Mathematics', topic: 'Geometry of a Pyramid (faces, edges, vertices, height)' },
+        english_vocab: { subject: 'English', topic: 'Vocabulary & Spatial Prepositions (cat, apple, table, under/above/beside)' },
+        physics_gravity: { subject: 'Physics', topic: 'Gravity, Mass, and Falling Motion' },
+        biology_heart: { subject: 'Biology', topic: 'The Human Heart and Blood Circulation' }
+      };
+      const meta = map[key] || map.math_volume;
+      lessonState.subject = meta.subject;
+      lessonState.topic = meta.topic;
+      lessonState.stage = 'introduction';
+      lessonState.conceptsExplained = [];
+      lessonState.conceptsUnderstood = [];
+      lessonState.conceptsNeedingRevision = [];
+
+      return [
+        lessonsRawText || 'You are an encouraging, intelligent VR classroom teacher.',
+        '',
+        `ACTIVE LESSON SELECTION:`,
+        `Subject: ${meta.subject}`,
+        `Topic: ${meta.topic}`,
+        `Classroom Coordinates: Smartboard center is at [0, 1.65, -4.1]; Teacher starts at [-0.95, 0, -2.15]; Center demo area is [0, 1.15, -1.2]; Student stands near [0, 1.45, 0.65].`,
+        `IMPORTANT: Always use your tools (spawn_object, write_on_board, point_at_object, change_teacher_position, highlight_object, transform_object, etc.) so the student sees real 3D demonstrations, never just talk abstractly!`
+      ].join('\n');
+    }
+
+    // =========================================================================
+    // 4. STRUCTURED VALIDATED AI ACTION EXECUTOR
+    // =========================================================================
+    function getStudentHeadWorldPos() {
+      const p = new THREE.Vector3();
+      camera.getWorldPosition(p);
+      return p;
+    }
+
+    async function executeTeacherAction(name, args = {}) {
+      try {
+        switch (name) {
+          case 'spawn_object': {
+            if (!args.type) throw new Error('spawn_object requires type');
+            const handPos = teacher.getHandWorldPosition('right');
+            const rec = await world.spawnObject({
+              type: args.type,
+              object_id: args.object_id,
+              position: args.position || [0, 1.18, -1.2],
+              scale: args.scale,
+              appearance: args.appearance,
+              animation: args.animation || 'smoke_reveal',
+              dimensions: args.dimensions,
+              waterFill: args.waterFill,
+              physics: args.physics,
+              prompt: args.prompt,
+              caption: args.caption
+            }, handPos);
+            teacher.pointAt(rec.object.position, 'right');
+            return { ok: true, object_id: rec.id, type: rec.type, scene_objects: world.getSceneSummary() };
+          }
+
+          case 'remove_object': {
+            const ok = world.removeObject(args.object_id, args.dissolve !== false);
+            return { ok, object_id: args.object_id, scene_objects: world.getSceneSummary() };
+          }
+
+          case 'transform_object': {
+            const ok = world.transformObject(args.object_id, args);
+            if (!ok) throw new Error(`Object not found: ${args.object_id}`);
+            const rec = world.getObject(args.object_id);
+            if (args.show_measurements && rec) {
+              vfx.showMeasurements(rec.object, rec.dims, { unit: args.unit || 'u' });
+            }
+            return { ok: true, object_id: args.object_id, scene_objects: world.getSceneSummary() };
+          }
+
+          case 'highlight_object': {
+            const rec = world.getObject(args.object_id);
+            if (!rec) throw new Error(`Object not found: ${args.object_id}`);
+            vfx.highlightObject(rec.object, args.enabled !== false, { color: args.color ? Number(args.color) : 0xffe066 });
+            if (args.show_measurements) {
+              vfx.showMeasurements(rec.object, rec.dims, { unit: args.unit || 'u' });
+            } else if (args.show_measurements === false) {
+              vfx.clearMeasurements(rec.object);
+            }
+            return { ok: true, object_id: args.object_id };
+          }
+
+          case 'point_at_object': {
+            const hand = args.hand === 'left' ? 'left' : 'right';
+            if (args.object_id === 'board' || args.board_u !== undefined) {
+              const bp = world.smartboard.getWorldPoint(args.board_u ?? 0, args.board_v ?? 0);
+              teacher.pointAt(bp, hand);
+              return { ok: true, target: 'board' };
+            }
+            const rec = world.getObject(args.object_id);
+            if (!rec) throw new Error(`Object not found: ${args.object_id}`);
+            const p = new THREE.Vector3();
+            rec.object.getWorldPosition(p);
+            teacher.pointAt(p, hand);
+            return { ok: true, object_id: args.object_id };
+          }
+
+          case 'grab_object': {
+            const hand = args.hand === 'left' ? 'left' : 'right';
+            const rec = world.getObject(args.object_id);
+            if (!rec) throw new Error(`Object not found: ${args.object_id}`);
+            const p = new THREE.Vector3();
+            rec.object.getWorldPosition(p);
+            teacher.pointAt(p, hand);
+            const offset = new THREE.Vector3(0, 0, Math.min(0.24, rec.gripRadius * 0.75));
+            world.attachToAnchor(rec.id, teacher.getHandAnchor(hand), 'teacher', offset);
+            return { ok: true, grabbed: rec.id, hand };
+          }
+
+          case 'release_object': {
+            const vel = Array.isArray(args.throw_velocity)
+              ? new THREE.Vector3(args.throw_velocity[0], args.throw_velocity[1], args.throw_velocity[2])
+              : null;
+            const ok = world.releaseObject(args.object_id, vel, args.enable_physics !== false);
+            teacher.clearIK('both');
+            return { ok, object_id: args.object_id };
+          }
+
+          case 'throw_object': {
+            const vel = Array.isArray(args.velocity)
+              ? new THREE.Vector3(args.velocity[0], args.velocity[1], args.velocity[2])
+              : new THREE.Vector3(0, 1.5, 2.2);
+            const ok = world.releaseObject(args.object_id, vel, true);
+            teacher.clearIK('both');
+            return { ok, object_id: args.object_id };
+          }
+
+          case 'write_on_board': {
+            const mode = args.mode || 'write';
+            if (mode === 'clear') {
+              world.smartboard.clear(args.title || 'Classroom Board', args.lines || []);
+            } else if (mode === 'formula') {
+              world.smartboard.drawFormula(args.formula || 'V = l × w × h', args.subtitle || '', args.highlight_terms || []);
+            } else if (mode === 'diagram') {
+              world.smartboard.drawDiagram(args.diagram_kind || 'volume_prism', {
+                title: args.title || 'Visual Diagram',
+                notes: args.lines || [],
+                lLabel: args.lLabel,
+                wLabel: args.wLabel,
+                hLabel: args.hLabel
+              });
+            } else {
+              world.smartboard.write(args.title || 'Lesson Notes', args.lines || [], args.highlight || '');
+            }
+            const bp = world.smartboard.getWorldPoint(0, 0.1);
+            teacher.faceToward(bp);
+            teacher.pointAt(bp, 'right');
+            return { ok: true, mode };
+          }
+
+          case 'display_image': {
+            const visual = await world.generateVisualImage(args.prompt || args.caption || 'Lesson visual', args.caption);
+            if (args.target === 'floating_card') {
+              const rec = await world.spawnObject({
+                type: 'image_card',
+                prompt: args.prompt,
+                caption: args.caption,
+                position: args.position || [0.7, 1.38, -1.25],
+                animation: 'dissolve_in'
+              });
+              return { ok: true, target: 'floating_card', object_id: rec.id, source: visual.source };
+            }
+            world.smartboard.drawImageSource(visual.element, args.caption || args.prompt);
+            return { ok: true, target: 'board', source: visual.source };
+          }
+
+          case 'create_3d_scene':
+          case 'create_comparison': {
+            const created = [];
+            const list = Array.isArray(args.objects) ? args.objects : [];
+            const handPos = teacher.getHandWorldPosition('right');
+            for (const spec of list) {
+              const rec = await world.spawnObject(spec, handPos);
+              created.push(rec.id);
+            }
+            return { ok: true, created, scene_objects: world.getSceneSummary() };
+          }
+
+          case 'start_physics_demo': {
+            world.paused = false;
+            if (args.mode === 'gravity_drop') {
+              const heavy = await world.spawnObject({ type: 'heavy_ball', position: [-0.28, 1.85, -1.2], physics: true, animation: 'dissolve_in' });
+              const light = await world.spawnObject({ type: 'light_ball', position: [0.28, 1.85, -1.2], physics: true, animation: 'dissolve_in' });
+              return { ok: true, objects: [heavy.id, light.id] };
+            }
+            return { ok: true, mode: args.mode || 'resumed' };
+          }
+
+          case 'pause_demo':
+            world.paused = true;
+            return { ok: true, paused: true };
+
+          case 'resume_demo':
+            world.paused = false;
+            return { ok: true, paused: false };
+
+          case 'change_teacher_animation': {
+            if (args.gesture) teacher.setGesture(args.gesture);
+            if (args.posture) teacher.setPosture(args.posture);
+            return { ok: true, gesture: teacher.gesture, posture: teacher.posture };
+          }
+
+          case 'change_teacher_position': {
+            const loc = args.location || 'center';
+            let target = world.classroomAnchors.centerDemo;
+            if (loc === 'board') target = world.classroomAnchors.boardStand;
+            else if (loc === 'desk') target = world.classroomAnchors.deskStand;
+            else if (loc === 'custom' && Array.isArray(args.position)) {
+              target = new THREE.Vector3(args.position[0], 0, args.position[2]);
+            }
+            const lookAtPos = args.look_at === 'board'
+              ? world.smartboard.getWorldPoint(0, 0)
+              : getStudentHeadWorldPos();
+            teacher.clearIK('both');
+            teacher.walkTo(target, { lookAtPos });
+            return { ok: true, movingTo: [target.x, target.z] };
+          }
+
+          case 'update_lesson_progress': {
+            if (args.stage) lessonState.stage = args.stage;
+            if (args.concept && args.understood === true && !lessonState.conceptsUnderstood.includes(args.concept)) {
+              lessonState.conceptsUnderstood.push(args.concept);
+              vfx.burstParticles(new THREE.Vector3(0, 1.5, -1.2), { count: 28, color: 0x7ce3c4 });
+            }
+            if (args.concept && args.needs_revision === true) {
+              lessonState.mistakeCount++;
+              if (!lessonState.conceptsNeedingRevision.includes(args.concept)) {
+                lessonState.conceptsNeedingRevision.push(args.concept);
+              }
+            }
+            if (args.student_note) lessonState.studentNotes.push(args.student_note);
+            return { ok: true, lesson_state: lessonState };
+          }
+
+          default:
+            throw new Error(`Unknown action: ${name}`);
+        }
+      } catch (e) {
+        return { ok: false, error: e.message };
+      }
+    }
+
+    const GEMINI_TOOLS = [{
+      functionDeclarations: [
+        {
+          name: 'spawn_object',
+          description: 'Spawn an educational 3D object (water_container, pyramid, rectangular_prism, box, sphere, heavy_ball, light_ball, heart, cat, apple, table, airplane, atom, cloth, image_card) with dissolve or hand smoke materialization.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              type: { type: 'STRING' },
+              object_id: { type: 'STRING' },
+              position: { type: 'ARRAY', items: { type: 'NUMBER' } },
+              scale: { type: 'ARRAY', items: { type: 'NUMBER' } },
+              appearance: { type: 'STRING' },
+              animation: { type: 'STRING', description: 'smoke_reveal, dissolve_in, or none' },
+              dimensions: {
+                type: 'OBJECT',
+                properties: {
+                  length: { type: 'NUMBER' },
+                  width: { type: 'NUMBER' },
+                  height: { type: 'NUMBER' }
+                }
+              },
+              waterFill: { type: 'NUMBER', description: '0.0 to 0.98 for water_container' },
+              physics: { type: 'BOOLEAN' },
+              prompt: { type: 'STRING' },
+              caption: { type: 'STRING' }
+            },
+            required: ['type']
+          }
+        },
+        {
+          name: 'remove_object',
+          description: 'Dissolve and remove a 3D object from the classroom.',
+          parameters: {
+            type: 'OBJECT',
+            properties: { object_id: { type: 'STRING' }, dissolve: { type: 'BOOLEAN' } },
+            required: ['object_id']
+          }
+        },
+        {
+          name: 'transform_object',
+          description: 'Move, resize, rotate, fill water, explode parts, or enable physics on an existing object.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              object_id: { type: 'STRING' },
+              position: { type: 'ARRAY', items: { type: 'NUMBER' } },
+              rotation: { type: 'ARRAY', items: { type: 'NUMBER' } },
+              scale: { type: 'ARRAY', items: { type: 'NUMBER' } },
+              waterFill: { type: 'NUMBER' },
+              dimensions: {
+                type: 'OBJECT',
+                properties: { length: { type: 'NUMBER' }, width: { type: 'NUMBER' }, height: { type: 'NUMBER' } }
+              },
+              spinRate: { type: 'NUMBER' },
+              physics: { type: 'BOOLEAN' },
+              explode: { type: 'NUMBER' },
+              show_measurements: { type: 'BOOLEAN' },
+              unit: { type: 'STRING' }
+            },
+            required: ['object_id']
+          }
+        },
+        {
+          name: 'highlight_object',
+          description: 'Highlight an object and optionally show 3D dimension lines (length, width, height).',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              object_id: { type: 'STRING' },
+              enabled: { type: 'BOOLEAN' },
+              show_measurements: { type: 'BOOLEAN' },
+              unit: { type: 'STRING' }
+            },
+            required: ['object_id']
+          }
+        },
+        {
+          name: 'point_at_object',
+          description: 'Use teacher arm IK and gaze to point at an object_id or at the smartboard (object_id="board").',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              object_id: { type: 'STRING' },
+              hand: { type: 'STRING' },
+              board_u: { type: 'NUMBER' },
+              board_v: { type: 'NUMBER' }
+            },
+            required: ['object_id']
+          }
+        },
+        {
+          name: 'grab_object',
+          description: 'Teacher reaches for and physically holds an object in their hand.',
+          parameters: {
+            type: 'OBJECT',
+            properties: { object_id: { type: 'STRING' }, hand: { type: 'STRING' } },
+            required: ['object_id']
+          }
+        },
+        {
+          name: 'release_object',
+          description: 'Teacher releases a held object with optional physics.',
+          parameters: {
+            type: 'OBJECT',
+            properties: { object_id: { type: 'STRING' }, enable_physics: { type: 'BOOLEAN' } },
+            required: ['object_id']
+          }
+        },
+        {
+          name: 'throw_object',
+          description: 'Teacher tosses a held object with a 3D velocity vector.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              object_id: { type: 'STRING' },
+              velocity: { type: 'ARRAY', items: { type: 'NUMBER' } }
+            },
+            required: ['object_id']
+          }
+        },
+        {
+          name: 'write_on_board',
+          description: 'Write notes, formulas, or visual diagrams on the classroom smartboard and turn toward it.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              mode: { type: 'STRING', description: 'write | formula | diagram | clear' },
+              title: { type: 'STRING' },
+              lines: { type: 'ARRAY', items: { type: 'STRING' } },
+              formula: { type: 'STRING' },
+              subtitle: { type: 'STRING' },
+              diagram_kind: { type: 'STRING', description: 'volume_prism | pyramid | rectangle | flowchart' },
+              highlight: { type: 'STRING' }
+            },
+            required: ['mode']
+          }
+        },
+        {
+          name: 'display_image',
+          description: 'Create and show an educational 2D illustration on the smartboard or floating card.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              prompt: { type: 'STRING' },
+              caption: { type: 'STRING' },
+              target: { type: 'STRING', description: 'board | floating_card' }
+            },
+            required: ['prompt']
+          }
+        },
+        {
+          name: 'create_comparison',
+          description: 'Spawn multiple objects side by side to compare sizes, shapes, or volumes.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              objects: { type: 'ARRAY', items: { type: 'OBJECT' } }
+            },
+            required: ['objects']
+          }
+        },
+        {
+          name: 'start_physics_demo',
+          description: 'Start a physics experiment such as gravity_drop.',
+          parameters: {
+            type: 'OBJECT',
+            properties: { mode: { type: 'STRING' } },
+            required: ['mode']
+          }
+        },
+        {
+          name: 'pause_demo',
+          description: 'Pause object physics and animations.',
+          parameters: { type: 'OBJECT', properties: {} }
+        },
+        {
+          name: 'resume_demo',
+          description: 'Resume object physics and animations.',
+          parameters: { type: 'OBJECT', properties: {} }
+        },
+        {
+          name: 'change_teacher_animation',
+          description: 'Change teacher gesture (explain_open, raise_finger, compare_hands, present_demo, nod_yes, think, neutral) or posture (stand, lean_desk, squat).',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              gesture: { type: 'STRING' },
+              posture: { type: 'STRING' }
+            }
+          }
+        },
+        {
+          name: 'change_teacher_position',
+          description: 'Walk the teacher naturally to board, center, desk, or custom [x,0,z].',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              location: { type: 'STRING' },
+              position: { type: 'ARRAY', items: { type: 'NUMBER' } },
+              look_at: { type: 'STRING', description: 'student | board' }
+            },
+            required: ['location']
+          }
+        },
+        {
+          name: 'update_lesson_progress',
+          description: 'Record whether the student understood a concept or needs another explanation.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              stage: { type: 'STRING' },
+              concept: { type: 'STRING' },
+              understood: { type: 'BOOLEAN' },
+              needs_revision: { type: 'BOOLEAN' },
+              student_note: { type: 'STRING' }
+            }
+          }
+        }
+      ]
+    }];
+
+    // =========================================================================
+    // 5. GEMINI LIVE 1 / DUPLEX 1 WEBSOCKET CLIENT + 16 kHz MIC STREAMING
+    // =========================================================================
+    function base64ToFloat32PCM16(b64) {
+      const binStr = atob(b64);
+      const len = binStr.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
+      const view = new DataView(bytes.buffer);
+      const samples = new Float32Array(len >> 1);
+      for (let i = 0; i < samples.length; i++) {
+        samples[i] = view.getInt16(i * 2, true) / 32768;
+      }
+      return samples;
+    }
+
+    function float32ToBase64PCM16(float32, srcRate, dstRate = 16000) {
+      const ratio = srcRate / dstRate;
+      const outLen = Math.max(1, Math.floor(float32.length / ratio));
+      const buf = new ArrayBuffer(outLen * 2);
+      const dv = new DataView(buf);
+      for (let i = 0; i < outLen; i++) {
+        const s = THREE.MathUtils.clamp(float32[Math.floor(i * ratio)] || 0, -1, 1);
+        dv.setInt16(i * 2, s < 0 ? s * 32768 : s * 32767, true);
+      }
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    class GeminiLiveSession {
+      constructor() {
+        this.ws = null;
+        this.setupDone = false;
+        this.speechSessionId = 0;
+        this.isDuplex = false;
+        this.keepaliveTimer = null;
+        this.micStream = null;
+        this.micCtx = null;
+        this.micNode = null;
+        this.micEnabled = false;
+      }
+
+      isConnected() {
+        return !!(this.ws && this.ws.readyState === WebSocket.OPEN && this.setupDone);
+      }
+
+      async connect({ proxyWsUrl, apiKey, model, voice, systemInstruction }) {
+        this.disconnect();
+        let endpoint = '';
+        if (proxyWsUrl) {
+          endpoint = proxyWsUrl;
+        } else if (apiKey) {
+          endpoint = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`;
+        } else {
+          throw new Error('Configure a secure Gemini Proxy WebSocket URL (recommended) or enter a session key in Tools.');
+        }
+
+        this.isDuplex = model.includes('duplex');
+        say('Connecting to Gemini Live…');
+
+        await new Promise((resolve, reject) => {
+          const ws = new WebSocket(endpoint);
+          this.ws = ws;
+
+          ws.onopen = () => {
+            const setupPayload = {
+              setup: {
+                model,
+                generationConfig: {
+                  responseModalities: ['AUDIO'],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName: voice || 'Aoede' }
+                    }
+                  }
+                },
+                systemInstruction: {
+                  parts: [{ text: systemInstruction }]
+                },
+                inputAudioTranscription: {},
+                outputAudioTranscription: {},
+                tools: GEMINI_TOOLS
+              }
+            };
+            ws.send(JSON.stringify(setupPayload));
+          };
+
+          ws.onerror = () => reject(new Error('Gemini Live WebSocket connection failed.'));
+          ws.onclose = ev => {
+            this.setupDone = false;
+            clearInterval(this.keepaliveTimer);
+            document.querySelector('#connectLiveBtn').classList.remove('active');
+            document.querySelector('#connectLiveBtn').textContent = 'Connect Teacher AI';
+            if (ev.code !== 1000) say(`Live session closed (${ev.code}).`);
+          };
+
+          ws.onmessage = async ev => {
+            let msg;
+            try {
+              const rawText = typeof ev.data === 'string' ? ev.data : await ev.data.text();
+              msg = JSON.parse(rawText);
+            } catch {
+              return;
+            }
+
+            if (msg.setupComplete) {
+              this.setupDone = true;
+              document.querySelector('#connectLiveBtn').classList.add('active');
+              document.querySelector('#connectLiveBtn').textContent = 'Teacher AI: Live';
+              say('Teacher AI connected! Speak or send a prompt.');
+
+              // Keepalive silence packets prevent idle disconnects
+              this.keepaliveTimer = setInterval(() => {
+                if (!this.isConnected() || this.micEnabled) return;
+                const silentB64 = float32ToBase64PCM16(new Float32Array(1600), 16000, 16000);
+                this.ws.send(JSON.stringify({
+                  realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: silentB64 } }
+                }));
+              }, this.isDuplex ? 900 : 25000);
+
+              resolve();
+              return;
+            }
+
+            await this._handleServerMessage(msg);
+          };
+        });
+
+        // Greet student immediately to kick off the lesson
+        this.sendTextTurn(
+          `Greet the student warmly, introduce today's topic (${lessonState.topic}), write the lesson title on the smartboard, and invite the student to reply.`
+        );
+      }
+
+      async _handleServerMessage(msg) {
+        const sc = msg.serverContent;
+        if (sc) {
+          if (sc.interrupted) {
+            teacher.interruptSpeech();
+          }
+          if (sc.inputTranscription?.text) {
+            appendTranscript('Student', sc.inputTranscription.text);
+          }
+          if (sc.outputTranscription?.text) {
+            appendTranscript('Teacher', sc.outputTranscription.text);
+          }
+          const parts = sc.modelTurn?.parts || [];
+          for (const part of parts) {
+            if (part.inlineData?.data && String(part.inlineData.mimeType || '').startsWith('audio/pcm')) {
+              if (!teacher.isSpeaking) {
+                this.speechSessionId = await teacher.startStreamingSpeech(24000);
+                teacher.faceToward(getStudentHeadWorldPos());
+              }
+              const pcm = base64ToFloat32PCM16(part.inlineData.data);
+              await teacher.pushSpeechChunk(pcm, this.speechSessionId);
+            }
+          }
+          if (sc.turnComplete) {
+            await teacher.finishStreamingSpeech(this.speechSessionId);
+          }
+        }
+
+        const tc = msg.toolCall;
+        if (tc?.functionCalls?.length) {
+          const functionResponses = [];
+          for (const fn of tc.functionCalls) {
+            const result = await executeTeacherAction(fn.name, fn.args || {});
+            functionResponses.push({
+              id: fn.id,
+              name: fn.name,
+              response: { result }
+            });
+          }
+          if (this.isConnected()) {
+            this.ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
+          }
+        }
+      }
+
+      sendTextTurn(text) {
+        if (!this.isConnected() || !text) return;
+        this.ws.send(JSON.stringify({
+          clientContent: {
+            turns: [{ role: 'user', parts: [{ text }] }],
+            turnComplete: true
+          }
+        }));
+      }
+
+      sendContextNote(note) {
+        if (!this.isConnected()) return;
+        this.ws.send(JSON.stringify({
+          clientContent: {
+            turns: [{ role: 'user', parts: [{ text: note }] }],
+            turnComplete: false
+          }
+        }));
+      }
+
+      async toggleMic() {
+        if (this.micEnabled) {
+          this.stopMic();
+          return false;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+        });
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AC();
+        const source = ctx.createMediaStreamSource(stream);
+        const proc = ctx.createScriptProcessor(2048, 1, 1);
+        proc.onaudioprocess = ev => {
+          if (!this.isConnected() || !this.micEnabled) return;
+          const samples = ev.inputBuffer.getChannelData(0);
+          const b64 = float32ToBase64PCM16(samples, ctx.sampleRate, 16000);
+          this.ws.send(JSON.stringify({
+            realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: b64 } }
+          }));
+        };
+        source.connect(proc);
+        proc.connect(ctx.destination);
+
+        this.micStream = stream;
+        this.micCtx = ctx;
+        this.micNode = proc;
+        this.micEnabled = true;
+        return true;
+      }
+
+      stopMic() {
+        this.micEnabled = false;
+        if (this.micNode) { try { this.micNode.disconnect(); } catch {} this.micNode = null; }
+        if (this.micCtx) { this.micCtx.close().catch(() => {}); this.micCtx = null; }
+        if (this.micStream) {
+          this.micStream.getTracks().forEach(t => t.stop());
+          this.micStream = null;
+        }
+      }
+
+      disconnect() {
+        this.stopMic();
+        clearInterval(this.keepaliveTimer);
+        if (this.ws) {
+          try { this.ws.close(1000); } catch {}
+          this.ws = null;
+        }
+        this.setupDone = false;
+      }
+    }
+
+    const liveClient = new GeminiLiveSession();
+
+    // =========================================================================
+    // 6. SECTION 18 VERIFICATION SCENARIO (Physical Classroom Pipeline Check)
+    // =========================================================================
+    async function runVolumeVerificationDemo() {
+      try {
+        world.clearAllObjects();
+        await executeTeacherAction('change_teacher_position', { location: 'board', look_at: 'student' });
+        await executeTeacherAction('write_on_board', {
+          mode: 'write',
+          title: 'Volume of a Rectangular Prism',
+          lines: [
+            'What does volume actually mean?',
+            'It is the amount of 3D space inside a container.',
+            'Let us measure Length, Width, and Height!'
+          ]
+        });
+        appendTranscript('System', 'Running Section 18 Volume Classroom Verification…');
+
+        await new Promise(r => setTimeout(r, 1100));
+        await executeTeacherAction('change_teacher_position', { location: 'center', look_at: 'student' });
+        await new Promise(r => setTimeout(r, 1200));
+
+        await executeTeacherAction('change_teacher_animation', { gesture: 'present_demo' });
+        const spawn = await executeTeacherAction('spawn_object', {
+          type: 'water_container',
+          object_id: 'volume_tank_01',
+          position: [0.05, 1.18, -1.05],
+          dimensions: { length: 0.45, width: 0.32, height: 0.32 },
+          waterFill: 0.05,
+          animation: 'smoke_reveal'
+        });
+
+        await new Promise(r => setTimeout(r, 1750));
+        await executeTeacherAction('highlight_object', {
+          object_id: spawn.object_id,
+          enabled: true,
+          show_measurements: true,
+          unit: 'dm'
+        });
+
+        await new Promise(r => setTimeout(r, 1000));
+        await executeTeacherAction('transform_object', { object_id: spawn.object_id, waterFill: 0.72 });
+
+        await new Promise(r => setTimeout(r, 1500));
+        await executeTeacherAction('transform_object', {
+          object_id: spawn.object_id,
+          dimensions: { length: 0.45, width: 0.32, height: 0.64 },
+          waterFill: 0.85,
+          show_measurements: true,
+          unit: 'dm'
+        });
+
+        await new Promise(r => setTimeout(r, 1500));
+        await executeTeacherAction('change_teacher_position', { location: 'board', look_at: 'board' });
+        await executeTeacherAction('write_on_board', {
+          mode: 'formula',
+          formula: 'V = Length × Width × Height',
+          subtitle: 'Doubling the height doubles the space inside!',
+          highlight_terms: ['Length (l)', 'Width (w)', 'Height (h)']
+        });
+        say('Volume verification complete. Try grabbing the tank or talking to the Teacher AI!');
+      } catch (e) {
+        fail(e);
+      }
+    }
+
+    // =========================================================================
+    // 7. UI EVENT BINDINGS (Preserved lab controls + VR + Live controls)
+    // =========================================================================
+    document.querySelector('#repoUrlInput').value = APP_CONFIG.repoBaseUrl;
+    document.querySelector('#proxyUrlInput').value = APP_CONFIG.geminiProxyWsUrl;
+    document.querySelector('#toolbarToggle').onclick = () => document.querySelector('#panel').classList.toggle('hidden');
+
+    document.querySelector('#enterVRBtn').onclick = async () => {
+      try {
+        if (!navigator.xr) throw new Error('WebXR unavailable. Open over HTTPS in Meta Quest Browser.');
+        const session = await navigator.xr.requestSession('immersive-vr', {
+          optionalFeatures: ['local-floor', 'bounded-floor']
+        });
+        await renderer.xr.setSession(session);
+        document.querySelector('#panel').classList.add('hidden');
+      } catch (e) {
+        fail(e);
+      }
+    };
+
+    document.querySelector('#connectLiveBtn').onclick = async () => {
+      try {
+        if (liveClient.isConnected()) {
+          liveClient.disconnect();
+          say('Disconnected from Teacher AI.');
+          return;
+        }
+        await liveClient.connect({
+          proxyWsUrl: document.querySelector('#proxyUrlInput').value.trim(),
+          apiKey: document.querySelector('#apiKeyInput').value.trim(),
+          model: document.querySelector('#modelSelect').value,
+          voice: document.querySelector('#voiceSelect').value,
+          systemInstruction: getSelectedLessonInstruction()
+        });
+      } catch (e) {
+        fail(e);
+      }
+    };
+
+    document.querySelector('#micToggleBtn').onclick = async () => {
+      const btn = document.querySelector('#micToggleBtn');
+      try {
+        const active = await liveClient.toggleMic();
+        btn.classList.toggle('active', active);
+        btn.textContent = active ? '🎙 Mic: Live' : '🎙 Mic: Off';
+      } catch (e) {
+        fail(e);
+      }
+    };
+
+    document.querySelector('#askTextBtn').onclick = () => {
+      const inp = document.querySelector('#textPromptInput');
+      const txt = inp.value.trim();
+      if (!txt) return;
+      if (!liveClient.isConnected()) {
+        fail(new Error('Connect Teacher AI first.'));
+        return;
+      }
+      appendTranscript('Student', txt);
+      liveClient.sendTextTurn(txt);
+      inp.value = '';
+    };
+
+    document.querySelector('#runVolumeScenarioBtn').onclick = runVolumeVerificationDemo;
+    document.querySelector('#resetDemoBtn').onclick = () => {
+      world.clearAllObjects();
+      teacher.clearIK('both');
+      say('Classroom objects cleared.');
+    };
+
+    // Preserved skeleton / VSplat / FBX / SPZ / GLB / lip-sync controls
+    document.querySelector('#reloadSkeleton').onclick = async () => {
+      try {
+        teacher.repoBaseUrl = (document.querySelector('#repoUrlInput').value.trim() || './').replace(/\/?$/, '/');
+        await teacher.loadSkeletonFromRepo();
+      } catch (e) { fail(e); }
+    };
+
+    document.querySelector('#skeletonFile').onchange = async e => {
+      try {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        teacher.loadSkeletonBytes(await f.arrayBuffer(), f.name);
+      } catch (err) { fail(err); }
+    };
+
+    document.querySelector('#loadVsplat').onclick = async () => {
+      try {
+        const vFile = document.querySelector('#vsplat').files?.[0];
+        const fbxFile = document.querySelector('#fbx').files?.[0];
+        if (!vFile && !teacher.vsplatModel) throw new Error('Choose a VSplat file first.');
+        if (fbxFile) {
+          await teacher.loadMixamoFbxFromBytes(await fbxFile.arrayBuffer(), fbxFile.name);
+        }
+        if (vFile) {
+          await teacher.loadVsplatFromBytes(await vFile.arrayBuffer(), vFile.name);
+        }
+      } catch (e) { fail(e); }
+    };
+
+    let activeSpz = null;
+    document.querySelector('#loadSpz').onclick = async () => {
+      try {
+        const f = document.querySelector('#spz').files?.[0];
+        if (!f) throw new Error('Choose an SPZ/PLY/SPLAT file first.');
+        say('Decoding SPZ…');
+        const splat = new SplatMesh({ fileBytes: (await f.arrayBuffer()).slice(0), fileName: f.name, lod: true });
+        await splat.initialized;
+        splat.frustumCulled = false;
+        splat.renderOrder = -10;
+        splat.traverse?.(n => {
+          n.renderOrder = -10;
+          const ms = Array.isArray(n.material) ? n.material : (n.material ? [n.material] : []);
+          for (const m of ms) m.depthWrite = false;
+        });
+        if (activeSpz) scene.remove(activeSpz);
+        activeSpz = splat;
+        scene.add(splat);
+        say('SPZ loaded.');
+      } catch (e) { fail(e); }
+    };
+    document.querySelector('#flipSpz').onclick = () => {
+      if (!activeSpz) return say('Load an SPZ first.');
+      activeSpz.rotation.x = Math.abs(activeSpz.rotation.x) > 1 ? 0 : Math.PI;
+      activeSpz.updateMatrixWorld(true);
+      say('SPZ flipped.');
+    };
+
+    const gltfLoader = new GLTFLoader();
+    let activeExtraGlb = null;
+    document.querySelector('#loadGlb').onclick = async () => {
+      try {
+        const f = document.querySelector('#glb').files?.[0];
+        if (!f) throw new Error('Choose a GLB file first.');
+        const bytes = await f.arrayBuffer();
+        const gltf = await new Promise((res, rej) => gltfLoader.parse(bytes.slice(0), '', res, rej));
+        if (activeExtraGlb) scene.remove(activeExtraGlb);
+        activeExtraGlb = gltf.scene;
+        activeExtraGlb.position.set(0.6, 0, -1.2);
+        scene.add(activeExtraGlb);
+        say(`Loaded GLB prop: ${f.name}`);
+      } catch (e) { fail(e); }
+    };
+
+    document.querySelector('#makeSpeech').onclick = async () => {
+      try {
+        const f = document.querySelector('#speechFile').files?.[0];
+        if (!f) throw new Error('Choose an audio file first.');
+        await teacher.speakAudioFile(f);
+        say('Playing speech audio with lip-sync.');
+      } catch (e) { fail(e); }
+    };
+    document.querySelector('#stopSpeech').onclick = () => {
+      teacher.interruptSpeech();
+      say('Speech stopped.');
+    };
+
+    for (const [id, out, key, scale] of [
+      ['sJaw', 'sJawVal', 'jaw', 1],
+      ['sLips', 'sLipsVal', 'lips', 1],
+      ['sLead', 'sLeadVal', 'lead', 0.001],
+      ['sSmooth', 'sSmoothVal', 'smooth', 1]
+    ]) {
+      document.getElementById(id).oninput = e => {
+        const v = Number(e.target.value);
+        document.getElementById(out).textContent = scale === 0.001 ? String(v) : v.toFixed(2);
+        teacher.lipSyncSettings[key] = v * scale;
+      };
+    }
+    document.querySelector('#blinkOn').onchange = e => {
+      teacher.blinkEnabled = e.target.checked;
+      teacher.refreshIdleClip().catch(fail);
+    };
+
+    // =========================================================================
+    // 8. MAIN LOOP & STARTUP ASSET INITIALIZATION
+    // =========================================================================
+    let prev = performance.now();
+    let elapsed = 0;
+
+    renderer.setAnimationLoop(now => {
+      const dt = Math.min((now - prev) / 1000, 0.06);
+      prev = now;
+      elapsed += dt;
+
+      if (!renderer.xr.isPresenting) controls.update();
+      if (spark) spark.preUpdate = !renderer.xr.isPresenting;
+      tunePerformance(dt * 1000, now);
+
+      teacher.update(dt, elapsed);
+      world.update(dt, elapsed);
+      vfx.update(dt, elapsed);
+
+      renderer.render(scene, camera);
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, isQuest ? 1.15 : 1.25));
+      renderer.setSize(innerWidth, innerHeight, false);
+    });
+
+    (async function boot() {
+      await loadLessonsConfig();
+      try {
+        await teacher.loadSkeletonFromRepo();
+      } catch (e) {
+        fail(e);
+      }
+      if (APP_CONFIG.defaultTeacherVsplatUrl) {
+        try {
+          await teacher.loadVsplatFromUrl(APP_CONFIG.defaultTeacherVsplatUrl);
+        } catch (e) {
+          fail(e);
+        }
+      }
+      say('Classroom ready. Connect Teacher AI or run Verify Volume Demo.');
+    })();
+  </script>
+</body>
+</html>
