@@ -530,6 +530,14 @@ function basisRotationBetween(u0, b0, u1, b1) {
   return vsQuatOf(m1.multiply(m0.transpose()));
 }
 
+function reachableTarget(sh, target, outward, fwd) {
+  const v = target.clone().sub(sh), len = v.length();
+  if (len < 1e-4) return target;
+  v.divideScalar(len);
+  const f = Math.max(0.5, v.dot(fwd)), o = THREE.MathUtils.clamp(v.dot(outward), -0.2, 0.75), u = THREE.MathUtils.clamp(v.y, -0.7, 0.6);
+  return sh.clone().add(new THREE.Vector3(0, u, 0).addScaledVector(outward, o).addScaledVector(fwd, f).normalize().multiplyScalar(len));
+}
+
 function solve2BoneArmIK(shoulderPos, targetLocal, u1_0, b1_0, u2_0, b2_0, L1, L2, poleHint, rightVec) {
   const D = targetLocal.clone().sub(shoulderPos);
   const rawDist = D.length();
@@ -734,7 +742,7 @@ export function buildCombinedClip(skel, {
         const shOffset = skel.W0pos.get(uArmR).clone().sub(clavPos);
         const shCur = clavPos.clone().add(shOffset.applyQuaternion(Dt[idxClavR]));
         shCur.x += pelvisDX; shCur.y += pelvisDY;
-        const ik = solve2BoneArmIK(shCur, ikTargetR, skel.armRest.u1_0R, skel.armRest.b1_0R, skel.armRest.u2_0R, skel.armRest.b2_0R, skel.armRest.L1R, skel.armRest.L2R, poleR, right);
+        const ik = solve2BoneArmIK(shCur, reachableTarget(shCur, ikTargetR, right, fwd), skel.armRest.u1_0R, skel.armRest.b1_0R, skel.armRest.u2_0R, skel.armRest.b2_0R, skel.armRest.L1R, skel.armRest.L2R, poleR, right);
         Dt[idxUArmR].slerp(ik.qUpper, ikWR);
         Dt[idxLArmR].slerp(ik.qLower, ikWR);
         if (idxHandR !== undefined) Dt[idxHandR].slerp(ik.qLower, ikWR * 0.85);
@@ -745,7 +753,7 @@ export function buildCombinedClip(skel, {
         const shOffset = skel.W0pos.get(uArmL).clone().sub(clavPos);
         const shCur = clavPos.clone().add(shOffset.applyQuaternion(Dt[idxClavL]));
         shCur.x += pelvisDX; shCur.y += pelvisDY;
-        const ik = solve2BoneArmIK(shCur, ikTargetL, skel.armRest.u1_0L, skel.armRest.b1_0L, skel.armRest.u2_0L, skel.armRest.b2_0L, skel.armRest.L1L, skel.armRest.L2L, poleL, right);
+        const ik = solve2BoneArmIK(shCur, reachableTarget(shCur, ikTargetL, left, fwd), skel.armRest.u1_0L, skel.armRest.b1_0L, skel.armRest.u2_0L, skel.armRest.b2_0L, skel.armRest.L1L, skel.armRest.L2L, poleL, right);
         Dt[idxUArmL].slerp(ik.qUpper, ikWL);
         Dt[idxLArmL].slerp(ik.qLower, ikWL);
         if (idxHandL !== undefined) Dt[idxHandL].slerp(ik.qLower, ikWL * 0.85);
@@ -1109,10 +1117,15 @@ export class TeacherController {
     this._pcmBufferQueue.push({ samples, startAudioTime: startAt - this._pcmQueuedSamples / this._pcmStreamSampleRate });
     this._pcmQueuedSamples += samples.length;
     const threshold = this._streamFirstChunkSent ? Math.round(this._pcmStreamSampleRate * 2.0) : Math.round(this._pcmStreamSampleRate * 0.45);
-    if (this._pcmQueuedSamples >= threshold) await this._flushVisualSpeechSegment(sid);
+    if (this._pcmQueuedSamples >= threshold) this._queueFlush(sid);
   }
 
-  async finishStreamingSpeech(sid = this._speechSessionId) { if (sid === this._speechSessionId && this._pcmQueuedSamples > 0) await this._flushVisualSpeechSegment(sid); }
+  _queueFlush(sid) {
+    this._flushChain = (this._flushChain || Promise.resolve()).then(() => this._flushVisualSpeechSegment(sid)).catch(e => this.onError(e));
+    return this._flushChain;
+  }
+
+  async finishStreamingSpeech(sid = this._speechSessionId) { if (sid === this._speechSessionId) await this._queueFlush(sid); }
 
   async _flushVisualSpeechSegment(sid) {
     if (!this._pcmBufferQueue.length || sid !== this._speechSessionId) return;

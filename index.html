@@ -125,7 +125,7 @@
     <div class="row" style="margin-top:0">
       <select id="modelSelect">
         <option value="gemini-live-1">gemini-live-1 (Live Interactions • 70+ Lang + Tools)</option>
-        <option value="gemini-live-duplex-1">gemini-live-duplex-1 (Full-Duplex • Natural Overlap)</option>
+        <option value="gemini-live-duplex-1" selected>gemini-live-duplex-1 (Full-Duplex • Natural Overlap)</option>
         <option value="models/gemini-4-live">gemini-4-live (BidiGenerateContent Fallback)</option>
       </select>
       <select id="voiceSelect">
@@ -366,11 +366,13 @@
 
       if (isDuplex) {
         return [
-          `You are a fun, energetic 1st-year middle school (1AM) interactive 3D teacher in a VR classroom. Current lesson: ${currentTopic}.`,
+          `You are a cheerful Algerian teacher for a 1st-year middle school (1AM) child in a 3D classroom. Lesson: ${currentTopic}.`,
+          `ALWAYS speak simple Algerian Arabic (Darja), never English, unless the lesson is English or French.`,
           glbHint,
           `Rules:`,
-          `1. Keep replies super brief (1-2 short natural sentences) and never repeat yourself. Stop immediately if the student talks.`,
-          `2. Use create_3d_object (pass English concept name + 6-12 parts array) to show cool 3D models, teacher_interact(action="grab" or "point") to hold/point at them, and write_board (in Arabic unless English/French lesson).`,
+          `1. One or two short sentences, then stop and listen. Never repeat yourself.`,
+          `2. Whenever you name a thing the child can see, or the child asks to see it, you MUST call create_3d_object (English concept, 3-6 simple parts). Never claim you showed something without calling the tool.`,
+          `3. Write key words on the board with write_board in Arabic.`,
           lessonsRawText ? '\n' + lessonsRawText.slice(0, 1000) : ''
         ].filter(Boolean).join('\n');
       }
@@ -694,6 +696,16 @@
       return btoa(bin);
     }
 
+    const part = (shape, size, color, pos = [0, 0, 0], rot = [0, 0, 0]) => ({ shape, size, color, pos, rot });
+    const VISUALS = [
+      { concept: 'candle', re: /شمعة|candle|bougie/, parts: [part('cylinder', [0.08, 0.08, 0.35], '#f5e6c8'), part('cylinder', [0.008, 0.008, 0.05], '#222222', [0, 0.2, 0]), part('cone', [0.035, 0.1], '#ff9a1f', [0, 0.27, 0])] },
+      { concept: 'magnet', re: /مغناطيس|magnet|aimant/, parts: [part('box', [0.09, 0.3, 0.09], '#d62828', [-0.1, 0, 0]), part('box', [0.09, 0.3, 0.09], '#1d4ed8', [0.1, 0, 0]), part('box', [0.29, 0.09, 0.09], '#888888', [0, -0.19, 0])] },
+      { concept: 'tree', re: /شجرة|\btree\b|arbre/, parts: [part('cylinder', [0.04, 0.06, 0.3], '#7a4a22'), part('sphere', [0.18], '#2f9e44', [0, 0.27, 0]), part('sphere', [0.12], '#40c057', [0.13, 0.2, 0])] },
+      { concept: 'volcano', re: /بركان|volcano|volcan/, parts: [part('cylinder', [0.08, 0.3, 0.3], '#5c4033'), part('cylinder', [0.075, 0.075, 0.03], '#ff4d00', [0, 0.16, 0]), part('sphere', [0.04], '#ff9a1f', [0.02, 0.24, 0])] },
+      { concept: 'ice_cube', re: /ثلج|جليد|\bice\b|glaçon/, parts: [part('rounded_box', [0.28, 0.28, 0.28], '#bde7ff')] },
+      { concept: 'atom', re: /ذرة|الذرّة|\batom/, parts: [part('sphere', [0.07], '#e03131'), part('torus', [0.22, 0.006], '#74c0fc'), part('torus', [0.22, 0.006], '#74c0fc', [0, 0, 0], [90, 0, 0]), part('sphere', [0.025], '#ffd43b', [0.22, 0, 0])] }
+    ];
+
     class GeminiLiveSession {
       constructor() {
         this.ws = null; this.setupDone = false; this.speechSessionId = 0;
@@ -706,6 +718,7 @@
         this.keepaliveTimer = null;
         this.transcripts = new Map();
         this.lastAudioPacketSentMs = 0;
+        this.queue = Promise.resolve(); this.epoch = 0; this.lastToolMs = 0; this.shown = new Map();
       }
 
       isDuplex() { return this.modelId === 'gemini-live-duplex-1'; }
@@ -750,17 +763,23 @@
             thinking_level: isDuplex ? 'low' : 'minimal',
             speech_config: [{
               voice: voice || 'Fola',
-              language: isDuplex ? 'en-US' : 'ar-XA'
+              language: isDuplex ? 'ar' : 'ar-XA'
             }],
             audio_config: { input_stream: 'audio/pcm;rate=16000' }
           }
         };
 
-        const createRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        let createRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify(body)
         });
+        if (!createRes.ok && createRes.status === 400 && isDuplex) {
+          delete body.generation_config.speech_config[0].language;
+          createRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body: JSON.stringify(body)
+          });
+        }
         if (!createRes.ok) {
           const errTxt = await createRes.text();
           throw new Error(`Interaction create failed (${createRes.status}): ${errTxt}`);
@@ -801,7 +820,7 @@
               const zeroB64 = float32ToBase64PCM16(new Float32Array(1600), 16000, 16000);
               this.keepaliveTimer = setInterval(() => {
                 if (!this.isConnected()) return;
-                if (performance.now() - this.lastAudioPacketSentMs > 110) {
+                if (performance.now() - this.lastAudioPacketSentMs > 400) {
                   this._sendAudioAppend(zeroB64);
                 }
               }, 100);
@@ -814,7 +833,7 @@
               if (!this.setupDone) reject(new Error(eMsg));
               return;
             }
-            await this._handleInteractionsEvent(msg);
+            this._dispatch(msg);
           };
         });
 
@@ -855,7 +874,12 @@
               resolve();
               return;
             }
-            await this._handleBidiMessage(msg);
+            if (msg.serverContent?.interrupted) { this.epoch++; teacher.interruptSpeech(); }
+            if (msg.toolCall) { this._handleBidiMessage({ toolCall: msg.toolCall }); }
+            if (msg.serverContent) {
+              const ep = this.epoch, sc = { ...msg.serverContent, interrupted: false };
+              this.queue = this.queue.then(() => ep === this.epoch && this._handleBidiMessage({ serverContent: sc })).catch(console.error);
+            }
           };
         });
 
@@ -870,6 +894,7 @@
         document.querySelector('#connectLiveBtn').classList.add('active');
         document.querySelector('#connectLiveBtn').textContent = `Live: ${this.modelId}`;
         say(`متصل (${this.modelId}) — تكلم الآن!`);
+        if (this.isDuplex()) executeTeacherAction('write_board', { mode: 'write', title: currentTopic, lines: ['قل: سلام أستاذ!'] });
       }
 
       _onWsClose(ev) {
@@ -882,6 +907,14 @@
           say(`انقطع الاتصال [${ev.code}]${reason}`);
           appendTranscript('System', `[WS Close ${ev.code}${reason}]`, true);
         }
+      }
+
+      _dispatch(ev) {
+        const et = ev.event_type;
+        if (et === 'output.interrupted') { this.epoch++; this._handleInteractionsEvent(ev); return; }
+        if (et === 'function_call') { this.lastToolMs = performance.now(); this._handleInteractionsEvent(ev).catch(console.error); return; }
+        const ep = this.epoch;
+        this.queue = this.queue.then(() => (et !== 'output.audio.append' || ep === this.epoch) && this._handleInteractionsEvent(ev)).catch(console.error);
       }
 
       async _handleInteractionsEvent(ev) {
@@ -907,6 +940,7 @@
           const tr = this.transcripts.get(ev.transcript_id);
           if (tr && tr.parts.length) {
             appendTranscript(tr.source === 'user' ? 'التلميذ' : 'الأستاذ', tr.parts.join(''));
+            if (this.isDuplex()) this._ensureVisual(tr.parts.join(''));
           }
           this.transcripts.delete(ev.transcript_id);
           return;
@@ -1003,6 +1037,23 @@
         }
       }
 
+      _ensureVisual(text) {
+        const said = performance.now();
+        const low = text.toLowerCase();
+        let hit = VISUALS.find(v => v.re.test(low));
+        if (!hit) {
+          const glb = world.getAvailableGlbModels().map(n => n.replace(/\.glb$/i, '')).find(n => low.includes(n.replace(/_/g, ' ').toLowerCase()));
+          if (glb) hit = { concept: glb, parts: [] };
+        }
+        if (!hit || said - (this.shown.get(hit.concept) ?? -1e9) < 60000) return;
+        setTimeout(() => {
+          if (!this.isConnected() || this.lastToolMs > said - 1500) return;
+          if (said - (this.shown.get(hit.concept) ?? -1e9) < 60000) return;
+          this.shown.set(hit.concept, said);
+          executeTeacherAction('create_3d_object', { concept: hit.concept, name: hit.concept, parts: hit.parts, targetSize: 0.5 });
+        }, 2500);
+      }
+
       _sendAudioAppend(b64) {
         if (!this.isConnected()) return;
         this.lastAudioPacketSentMs = performance.now();
@@ -1029,14 +1080,29 @@
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
         const source = ctx.createMediaStreamSource(stream);
-        const proc = ctx.createScriptProcessor(2048, 1, 1);
+        await ctx.resume();
+        const code = `registerProcessor('mic', class extends AudioWorkletProcessor {
+          constructor() { super(); this.b = new Float32Array(2048); this.n = 0; }
+          process(inputs) {
+            const c = inputs[0][0];
+            if (c) { this.b.set(c, this.n); this.n += c.length; if (this.n >= 2048) { this.port.postMessage(this.b.slice()); this.n = 0; } }
+            return true;
+          }
+        });`;
+        const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+        await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+        const proc = new AudioWorkletNode(ctx, 'mic');
         let bargeInStreak = 0;
         let zeroPacketB64 = null;
 
-        proc.onaudioprocess = ev => {
+        proc.port.onmessage = ev => {
           if (!this.isConnected() || !this.micEnabled) return;
           const now = performance.now();
-          const samples = ev.inputBuffer.getChannelData(0);
+          const samples = ev.data;
+          if (this.isDuplex()) {
+            this._sendAudioAppend(float32ToBase64PCM16(samples, ctx.sampleRate, 16000));
+            return;
+          }
           let sq = 0;
           for (let i = 0; i < samples.length; i += 4) sq += samples[i] * samples[i];
           const rms = Math.sqrt(sq / (samples.length / 4));
