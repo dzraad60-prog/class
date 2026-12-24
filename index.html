@@ -734,7 +734,15 @@
         say(`جاري الاتصال بـ ${this.modelId}...`);
 
         if (this.mode === 'interactions') {
-          await this._connectLiveInteractions({ apiKey, model: this.modelId, voice, systemInstruction });
+          try {
+            await this._connectLiveInteractions({ apiKey, model: this.modelId, voice, systemInstruction });
+          } catch (e) {
+            if (!/429|quota|rate.?limit|RESOURCE_EXHAUSTED/i.test(e.message)) throw e;
+            appendTranscript('System', `[${this.modelId}: quota reached, using gemini-4-live]`, true);
+            this.ws?.close(1000);
+            this.modelId = 'gemini-4-live'; this.mode = 'bidi';
+            await this._connectBidi({ proxyWsUrl, apiKey, model: this.modelId, voice, systemInstruction });
+          }
         } else {
           await this._connectBidi({ proxyWsUrl, apiKey, model, voice, systemInstruction });
         }
@@ -1115,7 +1123,6 @@
             if (rms > bargeThreshold) {
               bargeInStreak++;
               if (!shieldEnabled || bargeInStreak >= 2) {
-                teacher.interruptSpeech();
                 echoShieldUntilMs = 0;
                 this.awaitingTurnResponse = false;
                 bargeInStreak = 0;
@@ -1328,6 +1335,7 @@
         const res = await fetch(url);
         if (!res.ok) throw new Error(`teacher.vsplat not found (${res.status}) at ${url}`);
         await teacher.loadVsplatFromBytes(await res.arrayBuffer(), url);
+        await teacher.loadMotionSet(base + 'animations/');
       } catch (e) {
         console.warn('Auto teacher.vsplat load note:', e.message);
         say('Skeleton loaded. Upload teacher.vsplat or add models/teacher.vsplat.');

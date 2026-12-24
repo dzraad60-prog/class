@@ -929,8 +929,25 @@ export class TeacherController {
     this.onStatus(`VSplat loaded: ${label}`);
   }
 
+  async loadMotionSet(base) {
+    const set = {};
+    for (const key of ['idle', 'talk']) {
+      try {
+        const res = await fetch(`${base}${key}.fbx`);
+        if (!res.ok) continue;
+        set[key] = retargetFbxToGlb(await this._getFBXLoader(), this.skeletonBytes, await res.arrayBuffer());
+      } catch (e) { this.onError(e); }
+    }
+    if (!set.idle && !set.talk) { this.onStatus('No animations/idle.fbx or talk.fbx: using procedural motion'); return; }
+    this.fbxSet = set;
+    this.activeFbx = { name: 'motion set', ctx: set.idle || set.talk };
+    await this.refreshIdleClip();
+    this.onStatus(`Motion capture loaded: ${Object.keys(set).join(', ')}`);
+  }
+
   async loadMixamoFbxFromBytes(bytes, name = 'animation.fbx') {
     if (!this.skeletonBytes) throw new Error('Skeleton GLB must be loaded first.');
+    this.fbxSet = null;
     this.activeFbx = { name, bytes, ctx: retargetFbxToGlb(await this._getFBXLoader(), this.skeletonBytes, bytes) };
     this._clipRebuildNeeded = true; this._nextIdleClip = null;
     await this.refreshIdleClip();
@@ -959,7 +976,7 @@ export class TeacherController {
     return this.root.worldToLocal(p);
   }
 
-  async _bakeCompositedClip({ track = null, duration = 2.6, fps = 24, clipName = 'teacher_clip', from = this._tail } = {}) {
+  async _bakeCompositedClip({ track = null, duration = 2.6, fps = 24, clipName = 'teacher_clip', from = this._tail, at = this.bodyClock } = {}) {
     if (!this.skelData) return null;
     const face = new LipSyncFace(this.skelData, {
       track,
@@ -978,7 +995,7 @@ export class TeacherController {
 
     const walkNorm = this.isWalking ? THREE.MathUtils.clamp((this._speed || 0.7) / this.walkSpeed, 0.25, 1) : 0;
     const res = buildCombinedClip(this.skelData, {
-      from, fbxCtx: this.activeFbx?.ctx || null, fbxTimeOffset: this.bodyClock, face, duration, fps, clipName,
+      from, fbxCtx: (this.isSpeaking ? this.fbxSet?.talk : this.fbxSet?.idle) || this.activeFbx?.ctx || null, fbxTimeOffset: at, face, duration, fps, clipName,
       isSpeaking: this.isSpeaking, walkSpeedNorm: walkNorm, turnRate: this.turnRate,
       gesture: this.gesture, prevEndD: this._lastEndD,
       ikTargetR: ikLocalR, ikTargetL: ikLocalL, headLookLocal
@@ -998,17 +1015,17 @@ export class TeacherController {
     this._clipRebuildNeeded = false;
     this._nextIdleClip = null;
     try {
-      const dur = this.activeFbx ? Math.min(6, Math.max(2, this.activeFbx.ctx.fbxDuration)) : 2.8;
+      const dur = 2.8;
       const clip = await this._bakeCompositedClip({ track: null, duration: dur, fps: 24, clipName: 'teacher_idle', from: this._stateNow() });
-      if (!this.isSpeaking && clip) this._playClip(clip, { loop: !!this.activeFbx, startTime: 0 });
+      if (!this.isSpeaking && clip) this._playClip(clip, { loop: false, startTime: 0 });
     } finally { this._isRebuildingClip = false; }
   }
 
   async _prebakeNextIdle() {
-    if (this._prebakingIdle || this._nextIdleClip || !this.vsplatModel || !this.skelData || this.isSpeaking || this.activeFbx) return;
+    if (this._prebakingIdle || this._nextIdleClip || !this.vsplatModel || !this.skelData || this.isSpeaking) return;
     this._prebakingIdle = true;
     try {
-      const clip = await this._bakeCompositedClip({ track: null, duration: 2.8, fps: 24, clipName: 'teacher_idle_next', from: this._tail });
+      const clip = await this._bakeCompositedClip({ track: null, duration: 2.8, fps: 24, clipName: 'teacher_idle_next', from: this._tail, at: this._seg ? this._seg.start + this._seg.dur : this.bodyClock });
       if (!this.isSpeaking && !this._clipRebuildNeeded) this._nextIdleClip = clip;
     } catch {} finally { this._prebakingIdle = false; }
   }
@@ -1237,7 +1254,7 @@ export class TeacherController {
     }
 
     this._idleTimer -= safeDt;
-    if (!this.isSpeaking && !this.activeFbx && this._seg) {
+    if (!this.isSpeaking && this._seg) {
       const segElapsed = this.bodyClock - this._seg.start;
       if (segElapsed >= this._seg.dur - 0.9 && !this._nextIdleClip && !this._prebakingIdle && !this._clipRebuildNeeded) {
         this._prebakeNextIdle();
