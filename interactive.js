@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   MaterialLibrary,
+  GlbModelLibrary,
   createLiquidVessel,
   createClothObject,
   AirDrawingSystem,
@@ -126,7 +127,8 @@ export class SmartBoard {
     ctx.strokeStyle = '#7ce3c4';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(70, 118, canvas.width - 140, 150, 22);
+    if (ctx.roundRect) ctx.roundRect(70, 118, canvas.width - 140, 150, 22);
+    else ctx.rect(70, 118, canvas.width - 140, 150);
     ctx.fill();
     ctx.stroke();
 
@@ -159,7 +161,8 @@ export class SmartBoard {
         ctx.strokeStyle = '#7ce3c4';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.roundRect(x, 382, bw, 54, 12);
+        if (ctx.roundRect) ctx.roundRect(x, 382, bw, 54, 12);
+        else ctx.rect(x, 382, bw, 54);
         ctx.fill();
         ctx.stroke();
         ctx.direction = isArabicText(term) ? 'rtl' : 'ltr';
@@ -186,6 +189,13 @@ export class SmartBoard {
   }
 }
 
+const DEMO_SLOTS = [
+  new THREE.Vector3(0.08, 1.18, -1.02),
+  new THREE.Vector3(-0.42, 1.18, -1.08),
+  new THREE.Vector3(0.52, 1.18, -1.08),
+  new THREE.Vector3(0.08, 1.34, -0.76)
+];
+
 export class InteractiveWorld {
   constructor(scene, vfx, options = {}) {
     this.scene = scene;
@@ -193,6 +203,7 @@ export class InteractiveWorld {
     this.onObjectEvent = options.onObjectEvent || null;
 
     this.matLib = new MaterialLibrary();
+    this.glbLib = new GlbModelLibrary(options.repoBaseUrl || './');
     this.airDrawing = new AirDrawingSystem(scene);
 
     this.classroomGroup = new THREE.Group();
@@ -207,13 +218,15 @@ export class InteractiveWorld {
     this.classroomVisible = true;
     this.classroomAnchors = {
       boardStand: new THREE.Vector3(-0.62, 0, -2.05),
-      centerDemo: new THREE.Vector3(0.0, 0, -1.25),
+      centerDemo: new THREE.Vector3(-0.22, 0, -1.32),
       deskStand: new THREE.Vector3(1.55, 0, -1.75)
     };
 
     this.objects = new Map();
+    this.recentNames = [];
     this.colliders = [];
     this._seq = 1;
+    this._slotIdx = 0;
     this.paused = false;
 
     this._vrControllers = [];
@@ -228,6 +241,10 @@ export class InteractiveWorld {
     };
 
     this._buildClassroom();
+  }
+
+  setRepoBaseUrl(url) {
+    this.glbLib.setBaseUrl(url);
   }
 
   _buildClassroom() {
@@ -304,68 +321,107 @@ export class InteractiveWorld {
     return this.airDrawing.draw(params);
   }
 
+  _nextFreeSlot() {
+    // Pick a slot furthest from existing objects so objects never pile up on top of each other
+    let best = DEMO_SLOTS[this._slotIdx % DEMO_SLOTS.length];
+    let bestMinD = -1;
+    for (const cand of DEMO_SLOTS) {
+      let minD = 999;
+      for (const rec of this.objects.values()) {
+        this.getObjectWorldPos(rec.id, _vB);
+        minD = Math.min(minD, cand.distanceTo(_vB));
+      }
+      if (minD > bestMinD) { bestMinD = minD; best = cand; }
+    }
+    this._slotIdx++;
+    return best.clone();
+  }
+
   /**
-   * Spawns pure generated objects from generating.js (zero prewritten object blueprints!):
-   *  - cloth -> woven Verlet cloth physics
-   *  - water_container / liquid_container -> sloshing bubbling liquid vessel
-   *  - parts[] -> live multi-part procedural PBR object via compileDynamicObject
+   * Smart Object Spawner:
+   *  1. Special physics types: cloth -> Verlet cloth | water_container/beaker -> sloshing liquid vessel
+   *  2. GLB lookup by concept/name: checks models/<name>.glb (e.g. tree.glb)
+   *  3. Procedural fallback: compiles improvised multi-part PBR geometry from parts[]
    */
   async spawnObject(params = {}, handWorldPos = null) {
-    const id = params.object_id || params.id || `${params.type || params.name || 'obj'}_${this._seq++}`;
+    // Keep classroom uncluttered: auto-dissolve oldest object if > 4 active
+    if (this.objects.size >= 4) {
+      const oldestKey = this.objects.keys().next().value;
+      if (oldestKey) this.removeObject(oldestKey, true);
+    }
+
+    const baseLabel = String(params.concept || params.model_name || params.name || params.type || 'obj').trim();
+    const id = params.object_id || params.id || `${baseLabel.toLowerCase().replace(/[^a-z0-9_]+/g, '_') || 'obj'}_${this._seq++}`;
     if (this.objects.has(id)) this.removeObject(id, false);
 
     const pos = Array.isArray(params.position)
-      ? new THREE.Vector3(params.position[0], params.position[1], params.position[2])
-      : new THREE.Vector3(0.14, 1.2, -1.05);
+      ? new THREE.Vector3(Number(params.position[0]) || 0, Number(params.position[1]) || 1.2, Number(params.position[2]) || -1.05)
+      : this._nextFreeSlot();
     const type = String(params.type || params.name || 'dynamic').toLowerCase().trim();
 
     if (type === 'cloth') {
-      const cloth = createClothObject(this.matLib, this.scene, {
+      const cloth = createClothObject(this.matLib, {
         color: params.color || params.appearance || '#3b82f6',
         position: pos
       });
+      cloth.mesh.name = id;
+      cloth.mesh.userData.objectId = id;
+      this.objectsGroup.add(cloth.mesh);
+
       const rec = {
-        id, type: 'cloth', object: cloth.mesh, cloth,
-        gripType: 'palm_wrap', gripRadius: 0.22,
+        id, type: 'cloth', source: 'procedural_cloth',
+        object: cloth.mesh, cloth,
+        gripType: 'palm_wrap', gripRadius: 0.34,
         physicsEnabled: false, velocity: new THREE.Vector3(), mass: 0.2, restitution: 0.1,
-        grabbedBy: null, grabAnchor: null, dims: { L: 0.58, H: 0.72, W: 0.04 }, customBehavior: null
+        grabbedBy: null, grabAnchor: null, dims: { L: 0.58, H: 0.7, W: 0.04 }, customBehavior: null
       };
       this.objects.set(id, rec);
+      this.recentNames.push(baseLabel);
+      if (this.recentNames.length > 10) this.recentNames.shift();
+      this.vfx.burstParticles(pos, { count: 14, color: 0x7ce3c4, speed: 0.65 });
       return rec;
     }
 
     let built = null;
-    if (type === 'water_container' || type === 'liquid_container' || type === 'tank') {
+    let source = 'procedural';
+
+    if (type === 'water_container' || type === 'liquid_container' || type === 'tank' || type === 'beaker') {
       const d = params.dimensions || {};
       built = createLiquidVessel(this.matLib, {
-        length: Number(d.length ?? 0.48),
+        length: Number(d.length ?? 0.44),
         width: Number(d.width ?? 0.34),
-        height: Number(d.height ?? 0.4),
-        fill: Number(params.waterFill ?? params.fill ?? 0.55),
-        color: params.color || '#0ea5e9'
+        height: Number(d.height ?? 0.42),
+        fill: Number(params.waterFill ?? params.fill ?? 0.6),
+        color: params.color || '#0ea5e9',
+        shape: type === 'beaker' || params.shape === 'cylinder' ? 'cylinder' : 'box'
       });
-    } else if (Array.isArray(params.parts) && params.parts.length) {
-      built = compileDynamicObject(this.matLib, params);
+      source = 'procedural_liquid';
+    } else {
+      // Try loading models/<concept>.glb first!
+      const glbCandidate = params.concept || params.model_name || params.name || '';
+      if (glbCandidate) {
+        built = await this.glbLib.tryLoadConcept(glbCandidate, Number(params.targetSize || 0.54));
+        if (built) source = `glb:${built.fromGlb}.glb`;
+      }
+      // Fallback: compile improvised multi-part 3D geometry
+      if (!built && params.parts) {
+        built = compileDynamicObject(this.matLib, params);
+        if (built) source = 'procedural_parts';
+      }
     }
 
+    // Last-resort creative procedural crystal/atom fallback if both GLB and parts[] were missing
     if (!built) {
-      const d = params.dimensions || {};
-      const L = Number(d.length ?? 0.4), H = Number(d.height ?? 0.4), W = Number(d.width ?? 0.4);
-      const group = new THREE.Group();
-      const mat = this.matLib.getMaterial({
-        material: params.material || 'plastic',
-        texture: params.texture || '',
-        color: params.color || params.appearance || '#3b82f6'
+      built = compileDynamicObject(this.matLib, {
+        name: baseLabel,
+        targetSize: 0.48,
+        parts: [
+          { shape: 'icosahedron', pos: [0, 0, 0], size: [0.14], color: params.color || '#38bdf8', material: 'glossy', anim: { spin_y: 0.6 } },
+          { shape: 'torus', pos: [0, 0, 0], rot: [60, 20, 0], size: [0.22, 0.015], color: '#ffe066', material: 'neon', anim: { spin_z: 1.1 } },
+          { shape: 'sphere', pos: [0.22, 0, 0], size: [0.035], color: '#f43f5e', material: 'metal', radial_count: 3, anim: { orbit: 1.6 } }
+        ]
       });
-      const geo = new THREE.BoxGeometry(L, H, W);
-      group.add(
-        new THREE.Mesh(geo, mat),
-        new THREE.LineSegments(
-          new THREE.EdgesGeometry(geo),
-          new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 })
-        )
-      );
-      built = { group, gripType: 'sides', gripRadius: Math.max(L, H, W) * 0.5, dims: { L, H, W }, customBehavior: null };
+      source = 'procedural_fallback';
     }
 
     const obj = built.group;
@@ -377,27 +433,36 @@ export class InteractiveWorld {
     this.objectsGroup.add(obj);
 
     const rec = {
-      id, type, object: obj,
+      id, type, source, object: obj,
       gripType: built.gripType, gripRadius: built.gripRadius,
       dims: built.dims, customBehavior: built.customBehavior,
       physicsEnabled: Boolean(params.physics),
       velocity: new THREE.Vector3(), mass: 1, restitution: 0.42,
       grabbedBy: null, grabAnchor: null,
-      spinRate: Number(params.spinRate ?? (params.spin ? 0.35 : 0))
+      spinRate: Number(params.spinRate ?? (params.spin ? 0.4 : 0))
     };
     this.objects.set(id, rec);
+    this.recentNames.push(baseLabel);
+    if (this.recentNames.length > 10) this.recentNames.shift();
 
     const anim = String(params.animation || 'smoke_reveal').toLowerCase();
     if (anim === 'smoke_reveal' || anim === 'smoke') {
       this.vfx.smokeReveal(obj, { handWorldPos, targetWorldPos: pos });
     } else if (anim === 'dissolve_in' || anim === 'dissolve') {
-      this.vfx.dissolveIn(obj, { duration: 0.95 });
+      this.vfx.dissolveIn(obj, { duration: 0.9 });
     }
     return rec;
   }
 
   getObject(id) {
     return this.objects.get(id) || null;
+  }
+
+  getObjectWorldPos(id, out = new THREE.Vector3()) {
+    const rec = this.objects.get(id);
+    if (!rec) return out.set(0, 0, 0);
+    if (rec.cloth) return rec.cloth.getCenter(out);
+    return rec.object.getWorldPosition(out);
   }
 
   removeObject(id, useDissolve = true) {
@@ -415,7 +480,7 @@ export class InteractiveWorld {
       rec.object.traverse(n => { n.geometry?.dispose?.(); });
     };
     this.objects.delete(id);
-    if (useDissolve) this.vfx.dissolveOut(rec.object, { duration: 0.75, onComplete: finalize });
+    if (useDissolve) this.vfx.dissolveOut(rec.object, { duration: 0.72, onComplete: finalize });
     else finalize();
     return true;
   }
@@ -427,9 +492,11 @@ export class InteractiveWorld {
   transformObject(id, params = {}) {
     const rec = this.objects.get(id);
     if (!rec) return false;
-    if (Array.isArray(params.position)) rec.object.position.set(params.position[0], params.position[1], params.position[2]);
-    if (Array.isArray(params.rotation)) rec.object.rotation.set(params.rotation[0], params.rotation[1], params.rotation[2]);
-    if (Array.isArray(params.scale)) rec.object.scale.set(params.scale[0], params.scale[1], params.scale[2]);
+    if (!rec.cloth) {
+      if (Array.isArray(params.position)) rec.object.position.set(params.position[0], params.position[1], params.position[2]);
+      if (Array.isArray(params.rotation)) rec.object.rotation.set(params.rotation[0], params.rotation[1], params.rotation[2]);
+      if (Array.isArray(params.scale)) rec.object.scale.set(params.scale[0], params.scale[1], params.scale[2]);
+    }
     if (params.waterFill !== undefined && rec.customBehavior?.kind === 'liquid_vessel') {
       rec.customBehavior.state.setWaterFill(params.waterFill);
     }
@@ -452,7 +519,8 @@ export class InteractiveWorld {
     const rec = this.objects.get(id);
     if (!rec || !anchorObject3D) return false;
     if (rec.cloth) {
-      rec.grabbedBy = holderTag; rec.grabAnchor = anchorObject3D; return true;
+      rec.grabbedBy = holderTag; rec.grabAnchor = anchorObject3D;
+      return true;
     }
     rec.grabbedBy = holderTag; rec.grabAnchor = anchorObject3D;
     rec.physicsEnabled = false; rec.velocity.set(0, 0, 0);
@@ -466,6 +534,7 @@ export class InteractiveWorld {
     const rec = this.objects.get(id);
     if (!rec) return false;
     if (rec.cloth) {
+      rec.cloth.releaseGrabbed(false);
       rec.cloth.unpinAll();
       if (velocity) rec.cloth.applyImpulse(velocity);
       rec.grabbedBy = null; rec.grabAnchor = null;
@@ -481,6 +550,38 @@ export class InteractiveWorld {
     rec.grabbedBy = null; rec.grabAnchor = null; rec.physicsEnabled = enablePhysics;
     if (velocity) rec.velocity.copy(velocity);
     if (velocity && velocity.lengthSq() > 0.6) this.vfx.createTrail(rec.object, { duration: 1.2 });
+    return true;
+  }
+
+  teacherGrabObject(id, teacher, hand = 'right') {
+    const rec = this.objects.get(id);
+    if (!rec || !teacher) return false;
+    this.getObjectWorldPos(id, _vA);
+    // If far away, walk closer to demonstration spot
+    const distXZ = Math.hypot(_vA.x - teacher.root.position.x, _vA.z - teacher.root.position.z);
+    if (distXZ > 1.1) {
+      const approach = _vA.clone().lerp(teacher.root.position, 0.55);
+      approach.y = 0;
+      teacher.walkTo(approach, { lookAtPos: teacher.studentHeadWorld });
+    }
+    // Hold object up comfortably at chest/presentation height in front of teacher
+    const holdPos = teacher.root.position.clone().add(new THREE.Vector3(hand === 'left' ? 0.24 : -0.18, 1.22, 0.42));
+    teacher.heldObject = rec;
+    teacher.holdInHand(holdPos, hand, 10.0);
+    const anchor = teacher.getHandAnchor(hand);
+    this.attachToAnchor(id, anchor, 'teacher', new THREE.Vector3(0, 0.05, 0.08));
+    this.vfx.burstParticles(_vA, { count: 12, color: 0xffe066, speed: 0.5 });
+    return true;
+  }
+
+  teacherDropObject(id, teacher, enablePhysics = true) {
+    const rec = this.objects.get(id || teacher?.heldObject?.id);
+    if (!rec) { teacher?.clearIK?.(); return false; }
+    this.releaseObject(rec.id, new THREE.Vector3(0, 0.2, 0.2), enablePhysics);
+    if (teacher) {
+      teacher.heldObject = null;
+      teacher.clearIK();
+    }
     return true;
   }
 
@@ -509,7 +610,22 @@ export class InteractiveWorld {
 
       const camDir = new THREE.Vector3();
       camera.getWorldDirection(camDir);
-      rec.object.getWorldPosition(_vA);
+
+      if (rec.cloth) {
+        _vA.copy(hits[0].point);
+        rec.cloth.grabNearest(_vA);
+      } else {
+        if (rec.object.parent !== this.objectsGroup) {
+          rec.object.getWorldPosition(_vA);
+          rec.object.getWorldQuaternion(_qA);
+          this.objectsGroup.add(rec.object);
+          rec.object.position.copy(_vA);
+          rec.object.quaternion.copy(_qA);
+        } else {
+          rec.object.getWorldPosition(_vA);
+        }
+      }
+
       pd.plane.setFromNormalAndCoplanarPoint(camDir.negate(), _vA);
       this._raycaster.ray.intersectPlane(pd.plane, _vB);
       pd.offset.copy(_vA).sub(_vB);
@@ -533,8 +649,13 @@ export class InteractiveWorld {
         pd.movedDist += delta.length();
         pd.vel.copy(delta).multiplyScalar(45).clampLength(0, 7);
         pd.lastPos.copy(nextPos);
-        rec.object.position.copy(nextPos);
-        rec.object.rotation.y += delta.x * 1.4;
+        if (rec.cloth) {
+          rec.cloth.moveGrabbed(nextPos);
+        } else {
+          rec.object.position.copy(nextPos);
+          rec.object.rotation.y += delta.x * 1.4;
+          if (rec.isLiquid) rec.object.rotation.z = THREE.MathUtils.clamp(-delta.x * 3.5, -0.45, 0.45);
+        }
       }
     });
 
@@ -546,9 +667,16 @@ export class InteractiveWorld {
       if (orbitControls) orbitControls.enabled = true;
       if (!rec) return;
       this.vfx.highlightObject(rec.object, false);
+      if (rec.cloth) {
+        rec.grabbedBy = null;
+        rec.cloth.releaseGrabbed(true);
+        if (pd.vel.lengthSq() > 0.25) rec.cloth.applyImpulse(pd.vel);
+        this.onObjectEvent?.(wasTap ? 'student_tap' : 'student_release', { object_id: id });
+        return;
+      }
       if (wasTap) {
         rec.grabbedBy = null;
-        this.vfx.burstParticles(rec.object.position, { count: 16, color: 0x7ce3c4, speed: 0.6 });
+        this.vfx.burstParticles(rec.object.position, { count: 18, color: 0x7ce3c4, speed: 0.7 });
         this.onObjectEvent?.('student_tap', { object_id: id });
       } else {
         this.releaseObject(id, pd.vel.lengthSq() > 0.25 ? pd.vel.clone() : null, true);
@@ -573,7 +701,7 @@ export class InteractiveWorld {
         ctrl.getWorldPosition(_vA);
         let best = null, bestDist = 0.45;
         for (const rec of this.objects.values()) {
-          rec.object.getWorldPosition(_vB);
+          this.getObjectWorldPos(rec.id, _vB);
           const d = _vA.distanceTo(_vB);
           if (d < bestDist + rec.gripRadius) { bestDist = d; best = rec; }
         }
@@ -589,6 +717,14 @@ export class InteractiveWorld {
           }
         }
         if (!best) return;
+
+        if (best.cloth) {
+          state.heldId = best.id;
+          best.grabbedBy = `student_${i}`;
+          best.cloth.grabNearest(_vA);
+          this.onObjectEvent?.('student_grab', { object_id: best.id, hand: i });
+          return;
+        }
 
         const other = this._vrControllers[1 - i];
         if (other && other.heldId === best.id) {
@@ -611,6 +747,14 @@ export class InteractiveWorld {
         if (!state.heldId) return;
         const id = state.heldId;
         state.heldId = null;
+        const rec = this.objects.get(id);
+        if (rec?.cloth) {
+          rec.grabbedBy = null;
+          rec.cloth.releaseGrabbed(true);
+          rec.cloth.applyImpulse(state.vel);
+          this.onObjectEvent?.('student_release', { object_id: id, hand: i, speed: state.vel.length() });
+          return;
+        }
         if (this._twoHandResize.active && this._twoHandResize.id === id) {
           this._twoHandResize.active = false;
           return;
@@ -630,10 +774,11 @@ export class InteractiveWorld {
   getSceneSummary() {
     const items = [];
     for (const rec of this.objects.values()) {
-      rec.object.getWorldPosition(_vA);
+      this.getObjectWorldPos(rec.id, _vA);
       items.push({
         id: rec.id,
         type: rec.type,
+        source: rec.source,
         position: [Number(_vA.x.toFixed(2)), Number(_vA.y.toFixed(2)), Number(_vA.z.toFixed(2))]
       });
     }
@@ -648,11 +793,15 @@ export class InteractiveWorld {
       st.ctrl.getWorldPosition(_vA);
       if (safeDt > 1e-4) st.vel.subVectors(_vA, st.lastPos).divideScalar(safeDt).clampLength(0, 9);
       st.lastPos.copy(_vA);
+      if (st.heldId) {
+        const heldRec = this.objects.get(st.heldId);
+        if (heldRec?.cloth) heldRec.cloth.moveGrabbed(_vA);
+      }
     }
 
     if (this._twoHandResize.active && this._vrControllers.length === 2) {
       const rec = this.objects.get(this._twoHandResize.id);
-      if (rec) {
+      if (rec && !rec.cloth) {
         this._vrControllers[0].ctrl.getWorldPosition(_vA);
         this._vrControllers[1].ctrl.getWorldPosition(_vB);
         const factor = THREE.MathUtils.clamp(_vA.distanceTo(_vB) / this._twoHandResize.initDist, 0.35, 3.0);
@@ -666,19 +815,22 @@ export class InteractiveWorld {
       if (rec.cloth) {
         if (rec.grabAnchor) {
           rec.grabAnchor.getWorldPosition(_vA);
-          rec.cloth.setPinPosition(0, _vA.clone().add(new THREE.Vector3(-0.14, 0, 0)));
-          rec.cloth.setPinPosition(1, _vA.clone().add(new THREE.Vector3(0.14, 0, 0)));
+          rec.cloth.setPinPosition(0, _vA.clone().add(new THREE.Vector3(-0.16, 0, 0)));
+          rec.cloth.setPinPosition(1, _vA.clone().add(new THREE.Vector3(0.16, 0, 0)));
         }
         rec.cloth.update(safeDt, elapsed);
         continue;
       }
       if (rec.customBehavior?.update) rec.customBehavior.update(safeDt, elapsed);
-      if (rec.spinRate) rec.object.rotation.y += rec.spinRate * safeDt;
+      if (rec.spinRate && !rec.grabbedBy) rec.object.rotation.y += rec.spinRate * safeDt;
       if (!rec.physicsEnabled || rec.grabbedBy) continue;
 
       rec.velocity.y -= 9.81 * safeDt;
       rec.velocity.multiplyScalar(1 - 0.08 * safeDt);
       rec.object.position.addScaledVector(rec.velocity, safeDt);
+      // Gradually settle liquid tilt upright on floor
+      if (rec.isLiquid) rec.object.rotation.z = THREE.MathUtils.lerp(rec.object.rotation.z, 0, 1 - Math.exp(-safeDt * 4));
+
       const halfH = Math.max(0.08, (rec.dims?.H ?? 0.3) * 0.5 * rec.object.scale.y);
       const p = rec.object.position;
       if (p.y - halfH < 0) {
