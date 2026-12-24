@@ -432,10 +432,12 @@ function buildGeometryFromSpec(part) {
     sh.moveTo(Number(part.pts[0][0]), Number(part.pts[0][1]));
     for (let i = 1; i < part.pts.length; i++) sh.lineTo(Number(part.pts[i][0]), Number(part.pts[i][1]));
     sh.closePath();
-    return new THREE.ExtrudeGeometry(sh, {
+    const g = new THREE.ExtrudeGeometry(sh, {
       depth: Number(part.depth || 0.04),
       bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2
     });
+    g.clearGroups();
+    return g;
   }
   if (s === 'tube' && Array.isArray(part.path) && part.path.length >= 2) {
     const curve = new THREE.CatmullRomCurve3(part.path.map(p => new THREE.Vector3(Number(p[0]), Number(p[1]), Number(p[2]))));

@@ -202,11 +202,17 @@
   <script>
     window.addEventListener('error', e => {
       const x = document.getElementById('fatal');
-      if (x) { x.style.display = 'block'; x.textContent = 'Startup error: ' + (e.message || e.error || 'Unknown error'); }
+      if (x) {
+        x.style.display = 'block';
+        x.textContent = `Error at ${e.filename}:${e.lineno}:${e.colno}\n${e.error?.stack || e.message}`;
+      }
     });
     window.addEventListener('unhandledrejection', e => {
       const x = document.getElementById('fatal');
-      if (x) { x.style.display = 'block'; x.textContent = 'Startup error: ' + (e.reason?.stack || e.reason?.message || e.reason || 'Promise rejected'); }
+      if (x) {
+        x.style.display = 'block';
+        x.textContent = `Unhandled promise error:\n${e.reason?.stack || e.reason?.message || e.reason}`;
+      }
     });
   </script>
 

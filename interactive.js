@@ -496,7 +496,8 @@ export class InteractiveWorld {
       if (pd.active) return;
       setNDC(ev);
       this._raycaster.setFromCamera(pd.ndc, camera);
-      const hits = this._raycaster.intersectObjects(this.objectsGroup.children, true);
+      let hits = [];
+      try { hits = this._raycaster.intersectObjects(this.objectsGroup.children, true); } catch { return; }
       if (!hits.length) return;
       const objId = hits[0].object?.userData?.objectId;
       const rec = this.objects.get(objId);
@@ -580,7 +581,8 @@ export class InteractiveWorld {
           this._tempMatrix.identity().extractRotation(ctrl.matrixWorld);
           this._raycaster.ray.origin.copy(_vA);
           this._raycaster.ray.direction.set(0, 0, -1).applyMatrix4(this._tempMatrix);
-          const hits = this._raycaster.intersectObjects(this.objectsGroup.children, true);
+          let hits = [];
+          try { hits = this._raycaster.intersectObjects(this.objectsGroup.children, true); } catch { return; }
           if (hits.length && hits[0].distance < 4.5) {
             const id = hits[0].object?.userData?.objectId;
             if (id) best = this.objects.get(id);
