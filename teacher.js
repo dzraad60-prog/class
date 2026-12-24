@@ -1,4 +1,3 @@
-
 import * as THREE from 'three';
 import { VSplatLoader, SplatClipLoader } from '@viggle/splat-engine-three';
 
@@ -301,8 +300,14 @@ export class LipSyncFace {
 }
 
 // ============================================================================
-// 2. FULL-TREE SKELETON PARSER (With Exact Arm Lengths & Finger Lists)
+// 2. FULL-TREE SKELETON PARSER (Twist-Free Arm Rest Frames)
 // ============================================================================
+
+function orthoPerp(dir, hint, fallback) {
+  const b = new THREE.Vector3().crossVectors(dir, hint);
+  if (b.lengthSq() < 1e-5) b.crossVectors(dir, fallback);
+  return b.normalize();
+}
 
 function parseSkeletonData(skeletonBuffer) {
   const { json, bin } = readGlb(skeletonBuffer);
@@ -320,21 +325,31 @@ function parseSkeletonData(skeletonBuffer) {
   const W0 = new Map();
   for (const n of tgtOrder) { const p = tgtParent.get(n); W0.set(n, (p === undefined ? new THREE.Matrix4() : W0.get(p).clone()).multiply(nodeLocal(nodes[n]))); }
   const W0rot = new Map(tgtOrder.map(n => [n, vsQuatOf(W0.get(n))])), W0pos = new Map(tgtOrder.map(n => [n, vsPosOf(W0.get(n))]));
+
   const up = new THREE.Vector3(0, 1, 0);
   const uArmR = tgtByName.get('upperarm_r'), lArmR = tgtByName.get('lowerarm_r'), handR = tgtByName.get('hand_r');
   const uArmL = tgtByName.get('upperarm_l'), lArmL = tgtByName.get('lowerarm_l'), handL = tgtByName.get('hand_l');
 
-  const v1R = (uArmR !== undefined && lArmR !== undefined) ? W0pos.get(lArmR).clone().sub(W0pos.get(uArmR)) : new THREE.Vector3(-0.28, 0, 0);
-  const v2R = (lArmR !== undefined && handR !== undefined) ? W0pos.get(handR).clone().sub(W0pos.get(lArmR)) : new THREE.Vector3(-0.25, 0, 0);
-  const v1L = (uArmL !== undefined && lArmL !== undefined) ? W0pos.get(lArmL).clone().sub(W0pos.get(uArmL)) : new THREE.Vector3(0.28, 0, 0);
-  const v2L = (lArmL !== undefined && handL !== undefined) ? W0pos.get(handL).clone().sub(W0pos.get(lArmL)) : new THREE.Vector3(0.25, 0, 0);
+  const leftVec = (uArmL !== undefined && uArmR !== undefined)
+    ? W0pos.get(uArmL).clone().sub(W0pos.get(uArmR)).projectOnPlane(up).normalize()
+    : new THREE.Vector3(1, 0, 0);
+  const rightVec = leftVec.clone().negate();
+  const fwdVec = new THREE.Vector3().crossVectors(leftVec, up).normalize();
 
-  const restUpperDirR = v1R.clone().normalize();
-  const restUpperDirL = v1L.clone().normalize();
-  const leftVec = (uArmL !== undefined && uArmR !== undefined) ? W0pos.get(uArmL).clone().sub(W0pos.get(uArmR)).projectOnPlane(up).normalize() : new THREE.Vector3(1, 0, 0);
-  const rightVec = leftVec.clone().negate(), fwdVec = new THREE.Vector3().crossVectors(leftVec, up).normalize();
-  const elbowHingeAxis = new THREE.Vector3().crossVectors(fwdVec, up).normalize();
-  const kneeHingeAxis = elbowHingeAxis.clone().negate();
+  const v1R = (uArmR !== undefined && lArmR !== undefined) ? W0pos.get(lArmR).clone().sub(W0pos.get(uArmR)) : rightVec.clone().multiplyScalar(0.28);
+  const v2R = (lArmR !== undefined && handR !== undefined) ? W0pos.get(handR).clone().sub(W0pos.get(lArmR)) : rightVec.clone().multiplyScalar(0.25);
+  const v1L = (uArmL !== undefined && lArmL !== undefined) ? W0pos.get(lArmL).clone().sub(W0pos.get(uArmL)) : leftVec.clone().multiplyScalar(0.28);
+  const v2L = (lArmL !== undefined && handL !== undefined) ? W0pos.get(handL).clone().sub(W0pos.get(lArmL)) : leftVec.clone().multiplyScalar(0.25);
+
+  const u1_0R = v1R.clone().normalize(), u2_0R = v2R.clone().normalize();
+  const u1_0L = v1L.clone().normalize(), u2_0L = v2L.clone().normalize();
+  const b1_0R = orthoPerp(u1_0R, fwdVec, up);
+  const b2_0R = orthoPerp(u2_0R, fwdVec, up);
+  const b1_0L = orthoPerp(u1_0L, fwdVec, up);
+  const b2_0L = orthoPerp(u2_0L, fwdVec, up);
+
+  const legSwingAxis = rightVec.clone();
+
   const orderIdx = new Map(tgtOrder.map((n, i) => [n, i]));
   const parentIdx = tgtOrder.map(n => { const p = tgtParent.get(n); return p === undefined ? -1 : orderIdx.get(p); });
 
@@ -381,9 +396,9 @@ function parseSkeletonData(skeletonBuffer) {
   return {
     json, bin, nodes, joints, tgtParent, rootNode, tgtOrder, orderIdx, parentIdx, tgtByName,
     restT, restQ, W0, W0rot, W0pos,
-    basis: { up, left: leftVec, right: rightVec, fwd: fwdVec, elbowHingeAxis, kneeHingeAxis },
-    armRest: { v1R, v2R, L1R: v1R.length(), L2R: v2R.length(), v1L, v2L, L1L: v1L.length(), L2L: v2L.length() },
-    restUpperDirR, restUpperDirL, fingersR, fingersL, nonIndexR, nonIndexL, faceSpecs, faceGroups, faceNodeList
+    basis: { up, left: leftVec, right: rightVec, fwd: fwdVec, legSwingAxis },
+    armRest: { v1R, v2R, L1R: v1R.length(), L2R: v2R.length(), u1_0R, b1_0R, u2_0R, b2_0R, v1L, v2L, L1L: v1L.length(), L2L: v2L.length(), u1_0L, b1_0L, u2_0L, b2_0L },
+    fingersR, fingersL, nonIndexR, nonIndexL, faceSpecs, faceGroups, faceNodeList
   };
 }
 
@@ -453,14 +468,14 @@ export function retargetFbxToGlb(FBXLoaderCls, skeletonBuffer, fbxBuffer) {
 }
 
 // ============================================================================
-// 3. ANALYTICAL 2-BONE ARM IK + HUMANIZED WEIGHT-SHIFT & COMPOSITOR
+// 3. TWIST-FREE ARM KINEMATICS, ANALYTICAL 2-BONE IK, & COMPOSITOR
 // ============================================================================
 
 const SPRING_W = {
-  rLift: 6.2, rFwd: 6.2, rBend: 5.2, wrR: 4.0,
-  lLift: 5.6, lFwd: 5.6, lBend: 4.6, wrL: 3.6,
-  step: 7.5, turn: 6.2, nod: 10.5, tilt: 4.2, headYaw: 5.5,
-  ikR: 9.0, ikL: 9.0, sway: 3.2
+  rLift: 6.5, rFwd: 6.5, rOut: 6.0, rBend: 5.5, wrR: 4.5,
+  lLift: 5.8, lFwd: 5.8, lOut: 5.5, lBend: 5.0, wrL: 4.0,
+  step: 8.0, nod: 10.5, tilt: 4.2, headYaw: 5.5,
+  ikR: 9.5, ikL: 9.5, sway: 3.4
 };
 
 function spring(st, key, target, dt) {
@@ -481,7 +496,7 @@ function basisRotationBetween(u0, b0, u1, b1) {
   return vsQuatOf(m1.multiply(m0.transpose()));
 }
 
-function solve2BoneArmIK(shoulderPos, targetLocal, v1Rest, v2Rest, L1, L2, poleHint, elbowHingeAxis) {
+function solve2BoneArmIK(shoulderPos, targetLocal, u1_0, b1_0, u2_0, b2_0, L1, L2, poleHint, rightVec) {
   const D = targetLocal.clone().sub(shoulderPos);
   const rawDist = D.length();
   const dir = rawDist > 1e-4 ? D.divideScalar(rawDist) : new THREE.Vector3(0, 0, 1);
@@ -500,27 +515,19 @@ function solve2BoneArmIK(shoulderPos, targetLocal, v1Rest, v2Rest, L1, L2, poleH
   const u1 = elbowPos.clone().sub(shoulderPos).normalize();
   const u2 = wristPos.clone().sub(elbowPos).normalize();
 
-  const u1_0 = v1Rest.clone().normalize();
-  const b0 = elbowHingeAxis.clone().addScaledVector(u1_0, -elbowHingeAxis.dot(u1_0)).normalize();
+  let b1 = new THREE.Vector3().crossVectors(u1, u2);
+  if (b1.lengthSq() < 1e-4) b1 = orthoPerp(u1, polePerp.clone().negate(), rightVec);
+  else b1.normalize();
 
-  const b1 = new THREE.Vector3().crossVectors(u1, u2);
-  if (b1.lengthSq() < 1e-4) b1.copy(new THREE.Vector3().crossVectors(u1, polePerp));
-  b1.normalize();
-  if (b1.dot(elbowHingeAxis) < 0 && u1.z > 0.2) { /* keep consistent bend direction */ }
-
-  const qUpper = basisRotationBetween(u1_0, b0, u1, b1);
-
-  const u2_0 = v2Rest.clone().normalize();
-  const b2_0 = elbowHingeAxis.clone().addScaledVector(u2_0, -elbowHingeAxis.dot(u2_0)).normalize();
+  const qUpper = basisRotationBetween(u1_0, b1_0, u1, b1);
   const qLower = basisRotationBetween(u2_0, b2_0, u2, b1);
-
   return { qUpper, qLower, u2, wristPos };
 }
 
 export function buildCombinedClip(skel, {
   from = null,
-  fbxCtx = null, fbxTimeOffset = 0, face = null, duration = 2.6, fps = 30,
-  clipName = 'teacher_clip', isSpeaking = false, isWalking = false, turnRate = 0,
+  fbxCtx = null, fbxTimeOffset = 0, face = null, duration = 2.4, fps = 24,
+  clipName = 'teacher_clip', isSpeaking = false, walkSpeedNorm = 0, turnRate = 0,
   gesture = 'relax', prevEndD = null,
   ikTargetR = null, ikTargetL = null, headLookLocal = null
 } = {}) {
@@ -529,7 +536,7 @@ export function buildCombinedClip(skel, {
   const rotArr = new Map(), transArr = new Map();
   for (const n of skel.joints) { rotArr.set(n, new Float32Array(N * 4)); transArr.set(n, new Float32Array(N * 3)); }
 
-  const { up, left, right, fwd, elbowHingeAxis, kneeHingeAxis } = skel.basis;
+  const { up, left, right, fwd, legSwingAxis } = skel.basis;
   const down = up.clone().negate();
   const clavR = skel.tgtByName.get('clavicle_r'), clavL = skel.tgtByName.get('clavicle_l');
   const uArmR = skel.tgtByName.get('upperarm_r'), lArmR = skel.tgtByName.get('lowerarm_r');
@@ -551,21 +558,23 @@ export function buildCombinedClip(skel, {
   const localDelta = Array.from({ length: J }, () => new THREE.Quaternion());
   const W0rotArr = skel.tgtOrder.map(n => skel.W0rot.get(n));
   const restTArr = skel.tgtOrder.map(n => skel.restT.get(n));
-  const _qTmp = new THREE.Quaternion(), _qTmp2 = new THREE.Quaternion(), _vDir = new THREE.Vector3();
+  const _qTmp = new THREE.Quaternion(), _qTmp2 = new THREE.Quaternion();
+  const _u1R = new THREE.Vector3(), _u1L = new THREE.Vector3();
   const _endD = Array.from({ length: J }, () => new THREE.Quaternion());
   const setLocalDelta = (node, q) => { if (node !== undefined) { const i = skel.orderIdx.get(node); if (i !== undefined) localDelta[i].copy(q); } };
 
-  // Precompute desired head yaw/pitch from headLookLocal (clamped naturally)
   let lookYaw = 0, lookPitch = 0;
   if (headLookLocal && headN !== undefined) {
     const hPos = skel.W0pos.get(headN);
     const dv = headLookLocal.clone().sub(hPos);
     const horiz = Math.hypot(dv.x, dv.z) || 1;
-    lookYaw = THREE.MathUtils.clamp(Math.atan2(dv.x, dv.z), -0.52, 0.52);
-    lookPitch = THREE.MathUtils.clamp(-Math.atan2(dv.y, horiz), -0.35, 0.35);
+    lookYaw = THREE.MathUtils.clamp(Math.atan2(dv.x, dv.z), -0.45, 0.45);
+    lookPitch = THREE.MathUtils.clamp(-Math.atan2(dv.y, horiz), -0.32, 0.32);
   }
 
-  const blendDuration = prevEndD ? 0.22 : 0;
+  const blendDuration = prevEndD ? 0.2 : 0;
+  const bendHintR = new THREE.Vector3().copy(fwd).multiplyScalar(0.86).addScaledVector(up, 0.48).addScaledVector(left, 0.14).normalize();
+  const bendHintL = new THREE.Vector3().copy(fwd).multiplyScalar(0.86).addScaledVector(up, 0.48).addScaledVector(right, 0.14).normalize();
 
   for (let f = 0; f < N; f++) {
     const t = frameTimes[f], gt = t0m + t, sdt = f ? t - frameTimes[f - 1] : 0;
@@ -593,122 +602,135 @@ export function buildCombinedClip(skel, {
       }
       pelvisDY = vsPosOf(Ws[fbxCtx.hipsI]).sub(vsPosOf(fbxCtx.srcRestW[fbxCtx.hipsI])).applyQuaternion(fbxCtx.qB).multiplyScalar(fbxCtx.scale).y;
     } else if (gesture !== 'rest') {
-      const stepActive = spring(st, 'step', isWalking ? 1 : Math.min(1, Math.abs(turnRate)) * 0.9, sdt);
-      const turn = spring(st, 'turn', turnRate, sdt);
-      const stepPhase = gt * (isWalking ? 5.8 : 6.4);
+      const stepActive = spring(st, 'step', Math.max(walkSpeedNorm, Math.min(0.6, Math.abs(turnRate) * 0.6)), sdt);
+      const stepPhase = gt * (walkSpeedNorm > 0.15 ? 5.6 : 4.8);
 
-      const breath = Math.sin(gt * 1.65) * 0.02 + Math.sin(gt * 3.3) * 0.005;
-      const weightShift = spring(st, 'sway', drift(gt * 0.55, 1.2) * (isSpeaking ? 0.055 : 0.042), sdt);
-      const sway = weightShift + Math.sin(stepPhase) * 0.032 * stepActive;
-      const hipLeadYaw = turn * 0.16 + drift(gt * 0.45, 4.1) * 0.06;
-      pelvisDX = sway * 0.55;
-      pelvisDY = (stepActive > 0.05 ? Math.abs(Math.sin(stepPhase)) * 0.024 * stepActive : 0) - Math.abs(weightShift) * 0.04;
+      const breath = Math.sin(gt * 1.65) * 0.018;
+      const weightShift = spring(st, 'sway', drift(gt * 0.5, 1.2) * (isSpeaking ? 0.036 : 0.026), sdt);
+      const sway = weightShift + Math.sin(stepPhase) * 0.024 * stepActive;
+      pelvisDX = sway * 0.45;
+      pelvisDY = (stepActive > 0.05 ? Math.abs(Math.sin(stepPhase)) * 0.018 * stepActive : 0) - Math.abs(weightShift) * 0.03;
 
       if (stepActive > 0.05) {
-        const legSwing = Math.sin(stepPhase) * (isWalking ? 0.42 : 0.2) * stepActive;
-        const kneeLiftL = Math.max(0, Math.sin(stepPhase)) * (isWalking ? 0.55 : 0.38) * stepActive;
-        const kneeLiftR = Math.max(0, -Math.sin(stepPhase)) * (isWalking ? 0.55 : 0.38) * stepActive;
-        setLocalDelta(thighL, _qTmp.setFromAxisAngle(elbowHingeAxis, legSwing + kneeLiftL * 0.42));
-        setLocalDelta(calfL, _qTmp.setFromAxisAngle(kneeHingeAxis, kneeLiftL));
-        setLocalDelta(thighR, _qTmp.setFromAxisAngle(elbowHingeAxis, -legSwing + kneeLiftR * 0.42));
-        setLocalDelta(calfR, _qTmp.setFromAxisAngle(kneeHingeAxis, kneeLiftR));
+        const legSwing = Math.sin(stepPhase) * (walkSpeedNorm > 0.15 ? 0.36 : 0.12) * stepActive;
+        const kneeLiftL = Math.max(0, Math.sin(stepPhase)) * (walkSpeedNorm > 0.15 ? 0.48 : 0.24) * stepActive;
+        const kneeLiftR = Math.max(0, -Math.sin(stepPhase)) * (walkSpeedNorm > 0.15 ? 0.48 : 0.24) * stepActive;
+        setLocalDelta(thighL, _qTmp.setFromAxisAngle(legSwingAxis, legSwing + kneeLiftL * 0.35));
+        setLocalDelta(calfL, _qTmp.setFromAxisAngle(legSwingAxis, -kneeLiftL));
+        setLocalDelta(thighR, _qTmp.setFromAxisAngle(legSwingAxis, -legSwing + kneeLiftR * 0.35));
+        setLocalDelta(calfR, _qTmp.setFromAxisAngle(legSwingAxis, -kneeLiftR));
       } else {
-        // Subtle natural weight-shift knee relaxation (never locked rigid knees!)
-        const relaxKneeL = Math.max(0, -weightShift) * 0.65 + 0.035;
-        const relaxKneeR = Math.max(0, weightShift) * 0.65 + 0.035;
-        setLocalDelta(thighL, _qTmp.setFromAxisAngle(elbowHingeAxis, -relaxKneeL * 0.45));
-        setLocalDelta(calfL, _qTmp.setFromAxisAngle(kneeHingeAxis, relaxKneeL));
-        setLocalDelta(thighR, _qTmp.setFromAxisAngle(elbowHingeAxis, -relaxKneeR * 0.45));
-        setLocalDelta(calfR, _qTmp.setFromAxisAngle(kneeHingeAxis, relaxKneeR));
+        const relaxKneeL = Math.max(0, -weightShift) * 0.55 + 0.03;
+        const relaxKneeR = Math.max(0, weightShift) * 0.55 + 0.03;
+        setLocalDelta(thighL, _qTmp.setFromAxisAngle(legSwingAxis, relaxKneeL * 0.45));
+        setLocalDelta(calfL, _qTmp.setFromAxisAngle(legSwingAxis, -relaxKneeL));
+        setLocalDelta(thighR, _qTmp.setFromAxisAngle(legSwingAxis, relaxKneeR * 0.45));
+        setLocalDelta(calfR, _qTmp.setFromAxisAngle(legSwingAxis, -relaxKneeR));
       }
 
-      const leanFwd = ikTargetR || ikTargetL ? 0.045 : (isSpeaking ? 0.032 : 0.01);
-      setLocalDelta(spine1, _qTmp.setFromAxisAngle(fwd, sway * 0.45).multiply(_qTmp2.setFromAxisAngle(up, hipLeadYaw * 0.38)));
-      setLocalDelta(spine2, _qTmp.setFromAxisAngle(left, breath + leanFwd).multiply(_qTmp2.setFromAxisAngle(up, hipLeadYaw * 0.42)));
-      setLocalDelta(spine3, _qTmp.setFromAxisAngle(left, breath * 0.7).multiply(_qTmp2.setFromAxisAngle(up, -turn * 0.08 - sway * 0.25)));
-
-      const walkArm = Math.sin(stepPhase) * 0.28 * (isWalking ? stepActive : 0);
-      const pointing = gesture === 'point' || gesture === 'board';
-      const talk = gesture === 'explain', comp = gesture === 'compare', grab = gesture === 'grab';
-      const n1 = drift(gt * 1.25, 0.4), n2 = drift(gt * 1.05, 2.9), n3 = drift(gt * 1.65, 5.3);
-      const lead = THREE.MathUtils.smoothstep(drift(gt * 0.45, 1.7), -0.35, 0.35);
-      const kR = talk ? 0.35 + 0.65 * (1 - lead) : 1, kL = talk ? 0.2 + 0.8 * lead : 1;
-      const beat = speechEnergy * 0.22;
-
-      const rLift = spring(st, 'rLift', pointing ? 0.56 : talk ? 0.1 + kR * (0.22 + n1 * 0.12 + beat * 0.5) : comp ? 0.35 + n1 * 0.1 : 0.06 + n1 * 0.02, sdt);
-      const rFwd = spring(st, 'rFwd', pointing ? 0.74 : talk ? 0.12 + kR * (0.3 + n2 * 0.16) : comp ? 0.52 : 0.09, sdt) - walkArm;
-      const lLift = spring(st, 'lLift', comp ? 0.35 - n1 * 0.1 : talk ? 0.08 + kL * (0.2 + n2 * 0.1 + beat * 0.42) : 0.06 + n2 * 0.02, sdt);
-      const lFwd = spring(st, 'lFwd', comp ? 0.52 : talk ? 0.12 + kL * (0.26 + n3 * 0.14) : 0.09, sdt) + walkArm;
-
-      setLocalDelta(clavR, _qTmp.setFromAxisAngle(fwd, -rLift * 0.2));
-      setLocalDelta(clavL, _qTmp.setFromAxisAngle(fwd, lLift * 0.2));
-      setLocalDelta(uArmR, _qTmp.setFromUnitVectors(skel.restUpperDirR, _vDir.copy(down).multiplyScalar(Math.max(0.24, 0.94 - rLift)).addScaledVector(right, 0.24).addScaledVector(fwd, rFwd).normalize()));
-      setLocalDelta(uArmL, _qTmp.setFromUnitVectors(skel.restUpperDirL, _vDir.copy(down).multiplyScalar(Math.max(0.24, 0.94 - lLift)).addScaledVector(left, 0.24).addScaledVector(fwd, lFwd).normalize()));
-
-      const rBend = spring(st, 'rBend', pointing ? 0.24 : talk ? 0.24 + kR * (0.38 + n3 * 0.24 + beat) : comp ? 0.65 : 0.24 + n3 * 0.035, sdt);
-      const lBend = spring(st, 'lBend', comp ? 0.65 : talk ? 0.24 + kL * (0.3 + n1 * 0.2 + beat) : 0.24 + n1 * 0.035, sdt);
-      setLocalDelta(lArmR, _qTmp.setFromAxisAngle(elbowHingeAxis, rBend));
-      setLocalDelta(lArmL, _qTmp.setFromAxisAngle(elbowHingeAxis, lBend));
-      setLocalDelta(handR, _qTmp.setFromAxisAngle(elbowHingeAxis, spring(st, 'wrR', talk ? n2 * 0.22 * kR + beat : 0, sdt)));
-      setLocalDelta(handL, _qTmp.setFromAxisAngle(elbowHingeAxis, spring(st, 'wrL', talk ? n3 * 0.2 * kL + beat : 0, sdt)));
-
-      // Finger articulation: point with index finger when pointing/board, cup palm when grabbing!
-      if ((pointing || ikTargetR) && !grab) {
-        const qCurl = _qTmp.setFromAxisAngle(fwd, 0.85);
-        for (const fn of skel.nonIndexR) setLocalDelta(fn, qCurl);
-        const qCurlL = _qTmp2.setFromAxisAngle(fwd, -0.24);
-        for (const fn of skel.fingersL) setLocalDelta(fn, qCurlL);
-      } else {
-        const curlAmt = grab ? 0.58 : (0.24 + (isSpeaking ? speechEnergy * 0.08 : 0));
-        const qCurlR = _qTmp.setFromAxisAngle(fwd, curlAmt), qCurlL = _qTmp2.setFromAxisAngle(fwd, -curlAmt);
-        for (const fn of skel.fingersR) setLocalDelta(fn, qCurlR);
-        for (const fn of skel.fingersL) setLocalDelta(fn, qCurlL);
-      }
+      const leanFwd = ikTargetR || ikTargetL ? 0.04 : (isSpeaking ? 0.024 : 0.01);
+      setLocalDelta(spine1, _qTmp.setFromAxisAngle(fwd, -sway * 0.35));
+      setLocalDelta(spine2, _qTmp.setFromAxisAngle(legSwingAxis, breath + leanFwd));
+      setLocalDelta(spine3, _qTmp.setFromAxisAngle(legSwingAxis, breath * 0.65));
 
       for (let i = 0; i < J; i++) {
         const p = skel.parentIdx[i];
-        Dt[i].copy(p < 0 ? localDelta[i].identity() : _qTmp.copy(localDelta[i]).multiply(Dt[p]));
+        Dt[i].copy(p < 0 ? localDelta[i].identity() : _qTmp.copy(Dt[p]).multiply(localDelta[i]));
       }
 
-      // ----------------------------------------------------------------------
-      // ANALYTICAL 2-BONE ARM IK OVERRIDE (Right & Left Hands)
-      // ----------------------------------------------------------------------
+      // Twist-free arms
+      const walkArm = Math.sin(stepPhase) * 0.24 * (walkSpeedNorm > 0.15 ? stepActive : 0);
+      const pointing = gesture === 'point' || gesture === 'board';
+      const talk = gesture === 'explain', comp = gesture === 'compare', grab = gesture === 'grab';
+      const n1 = drift(gt * 1.2, 0.4), n2 = drift(gt * 1.0, 2.9), n3 = drift(gt * 1.5, 5.3);
+      const lead = THREE.MathUtils.smoothstep(drift(gt * 0.45, 1.7), -0.35, 0.35);
+      const kR = talk ? 0.35 + 0.65 * (1 - lead) : 1, kL = talk ? 0.25 + 0.75 * lead : 1;
+      const beat = speechEnergy * 0.18;
+
+      const rLift = spring(st, 'rLift', pointing ? 0.54 : talk ? 0.1 + kR * (0.2 + n1 * 0.09 + beat * 0.45) : comp ? 0.32 + n1 * 0.08 : 0.04 + n1 * 0.015, sdt);
+      const rFwd = spring(st, 'rFwd', pointing ? 0.72 : talk ? 0.16 + kR * (0.26 + n2 * 0.12) : comp ? 0.46 : 0.08, sdt) - walkArm;
+      const rOut = spring(st, 'rOut', pointing ? 0.16 : talk ? 0.2 + kR * 0.08 : comp ? 0.25 : 0.16, sdt);
+
+      const lLift = spring(st, 'lLift', comp ? 0.32 - n1 * 0.08 : talk ? 0.08 + kL * (0.18 + n2 * 0.08 + beat * 0.4) : 0.04 + n2 * 0.015, sdt);
+      const lFwd = spring(st, 'lFwd', comp ? 0.46 : talk ? 0.14 + kL * (0.24 + n3 * 0.11) : 0.08, sdt) + walkArm;
+      const lOut = spring(st, 'lOut', comp ? 0.25 : talk ? 0.2 + kL * 0.08 : 0.16, sdt);
+
+      const rBend = spring(st, 'rBend', pointing ? 0.22 : talk ? 0.42 + kR * (0.45 + n3 * 0.22 + beat) : comp ? 0.72 : 0.24 + n3 * 0.04, sdt);
+      const lBend = spring(st, 'lBend', comp ? 0.72 : talk ? 0.38 + kL * (0.38 + n1 * 0.2 + beat) : 0.24 + n1 * 0.04, sdt);
+
+      _u1R.copy(down).multiplyScalar(Math.max(0.22, 0.94 - rLift)).addScaledVector(right, rOut).addScaledVector(fwd, rFwd).normalize();
+      const b1R = orthoPerp(_u1R, bendHintR, right);
+      const qUArmR = basisRotationBetween(skel.armRest.u1_0R, skel.armRest.b1_0R, _u1R, b1R);
+      const u2R = _u1R.clone().applyAxisAngle(b1R, rBend);
+      const qLArmR = basisRotationBetween(skel.armRest.u2_0R, skel.armRest.b2_0R, u2R, b1R);
+      const wrBendR = spring(st, 'wrR', talk ? n2 * 0.18 * kR + beat * 0.5 : 0, sdt);
+
+      _u1L.copy(down).multiplyScalar(Math.max(0.22, 0.94 - lLift)).addScaledVector(left, lOut).addScaledVector(fwd, lFwd).normalize();
+      const b1L = orthoPerp(_u1L, bendHintL, right);
+      const qUArmL = basisRotationBetween(skel.armRest.u1_0L, skel.armRest.b1_0L, _u1L, b1L);
+      const u2L = _u1L.clone().applyAxisAngle(b1L, lBend);
+      const qLArmL = basisRotationBetween(skel.armRest.u2_0L, skel.armRest.b2_0L, u2L, b1L);
+      const wrBendL = spring(st, 'wrL', talk ? n3 * 0.16 * kL + beat * 0.45 : 0, sdt);
+
+      if (idxClavR !== undefined && idxSpine3 !== undefined) Dt[idxClavR].copy(Dt[idxSpine3]).multiply(_qTmp.setFromAxisAngle(fwd, -rLift * 0.18));
+      if (idxClavL !== undefined && idxSpine3 !== undefined) Dt[idxClavL].copy(Dt[idxSpine3]).multiply(_qTmp.setFromAxisAngle(fwd, lLift * 0.18));
+      if (idxUArmR !== undefined) Dt[idxUArmR].copy(qUArmR);
+      if (idxLArmR !== undefined) Dt[idxLArmR].copy(qLArmR);
+      if (idxHandR !== undefined) Dt[idxHandR].copy(_qTmp.setFromAxisAngle(b1R, wrBendR)).multiply(qLArmR);
+
+      if (idxUArmL !== undefined) Dt[idxUArmL].copy(qUArmL);
+      if (idxLArmL !== undefined) Dt[idxLArmL].copy(qLArmL);
+      if (idxHandL !== undefined) Dt[idxHandL].copy(_qTmp.setFromAxisAngle(b1L, wrBendL)).multiply(qLArmL);
+
       const ikWR = spring(st, 'ikR', ikTargetR ? 1 : 0, sdt);
       const ikWL = spring(st, 'ikL', ikTargetL ? 1 : 0, sdt);
 
       if (ikWR > 0.02 && ikTargetR && idxUArmR !== undefined && idxLArmR !== undefined) {
         const clavPos = skel.W0pos.get(clavR);
         const shOffset = skel.W0pos.get(uArmR).clone().sub(clavPos);
-        const shCur = clavPos.clone().applyQuaternion(Dt[idxSpine3 ?? idxClavR]).add(shOffset.applyQuaternion(Dt[idxClavR]));
+        const shCur = clavPos.clone().add(shOffset.applyQuaternion(Dt[idxClavR]));
         shCur.x += pelvisDX; shCur.y += pelvisDY;
-        const poleR = down.clone().multiplyScalar(0.75).addScaledVector(fwd, -0.65).addScaledVector(right, 0.45).normalize();
-        const ik = solve2BoneArmIK(shCur, ikTargetR, skel.armRest.v1R, skel.armRest.v2R, skel.armRest.L1R, skel.armRest.L2R, poleR, elbowHingeAxis);
+        const poleR = down.clone().multiplyScalar(0.75).addScaledVector(fwd, -0.55).addScaledVector(right, 0.45).normalize();
+        const ik = solve2BoneArmIK(shCur, ikTargetR, skel.armRest.u1_0R, skel.armRest.b1_0R, skel.armRest.u2_0R, skel.armRest.b2_0R, skel.armRest.L1R, skel.armRest.L2R, poleR, right);
         Dt[idxUArmR].slerp(ik.qUpper, ikWR);
         Dt[idxLArmR].slerp(ik.qLower, ikWR);
-        if (idxHandR !== undefined) Dt[idxHandR].slerp(ik.qLower, ikWR * 0.85);
+        if (idxHandR !== undefined) Dt[idxHandR].slerp(ik.qLower, ikWR * 0.9);
       }
 
       if (ikWL > 0.02 && ikTargetL && idxUArmL !== undefined && idxLArmL !== undefined) {
         const clavPos = skel.W0pos.get(clavL);
         const shOffset = skel.W0pos.get(uArmL).clone().sub(clavPos);
-        const shCur = clavPos.clone().applyQuaternion(Dt[idxSpine3 ?? idxClavL]).add(shOffset.applyQuaternion(Dt[idxClavL]));
+        const shCur = clavPos.clone().add(shOffset.applyQuaternion(Dt[idxClavL]));
         shCur.x += pelvisDX; shCur.y += pelvisDY;
-        const poleL = down.clone().multiplyScalar(0.75).addScaledVector(fwd, -0.65).addScaledVector(left, 0.45).normalize();
-        const ik = solve2BoneArmIK(shCur, ikTargetL, skel.armRest.v1L, skel.armRest.v2L, skel.armRest.L1L, skel.armRest.L2L, poleL, elbowHingeAxis);
+        const poleL = down.clone().multiplyScalar(0.75).addScaledVector(fwd, -0.55).addScaledVector(left, 0.45).normalize();
+        const ik = solve2BoneArmIK(shCur, ikTargetL, skel.armRest.u1_0L, skel.armRest.b1_0L, skel.armRest.u2_0L, skel.armRest.b2_0L, skel.armRest.L1L, skel.armRest.L2L, poleL, right);
         Dt[idxUArmL].slerp(ik.qUpper, ikWL);
         Dt[idxLArmL].slerp(ik.qLower, ikWL);
-        if (idxHandL !== undefined) Dt[idxHandL].slerp(ik.qLower, ikWL * 0.85);
+        if (idxHandL !== undefined) Dt[idxHandL].slerp(ik.qLower, ikWL * 0.9);
+      }
+
+      if ((pointing || ikTargetR) && !grab) {
+        const qCurl = _qTmp.setFromAxisAngle(fwd, 0.85);
+        for (const fn of skel.nonIndexR) { const i = skel.orderIdx.get(fn), p = skel.parentIdx[i]; Dt[i].copy(Dt[p]).multiply(qCurl); }
+        for (const fn of skel.fingersR) if (!skel.nonIndexR.includes(fn)) { const i = skel.orderIdx.get(fn), p = skel.parentIdx[i]; Dt[i].copy(Dt[p]); }
+        const qCurlL = _qTmp2.setFromAxisAngle(fwd, -0.25);
+        for (const fn of skel.fingersL) { const i = skel.orderIdx.get(fn), p = skel.parentIdx[i]; Dt[i].copy(Dt[p]).multiply(qCurlL); }
+      } else {
+        const curlAmt = grab ? 0.58 : (0.24 + (isSpeaking ? speechEnergy * 0.08 : 0));
+        const qCurlR = _qTmp.setFromAxisAngle(fwd, curlAmt), qCurlL = _qTmp2.setFromAxisAngle(fwd, -curlAmt);
+        for (const fn of skel.fingersR) { const i = skel.orderIdx.get(fn), p = skel.parentIdx[i]; Dt[i].copy(Dt[p]).multiply(qCurlR); }
+        for (const fn of skel.fingersL) { const i = skel.orderIdx.get(fn), p = skel.parentIdx[i]; Dt[i].copy(Dt[p]).multiply(qCurlL); }
       }
     } else {
       for (let i = 0; i < J; i++) Dt[i].identity();
     }
 
     if (headN !== undefined && neck1 !== undefined && gesture !== 'rest') {
-      const nod = spring(st, 'nod', lookPitch + (isSpeaking ? speechEnergy * 0.09 + drift(gt * 2, 0.9) * 0.03 : drift(gt * 0.6, 0.9) * 0.02), sdt);
-      const tilt = spring(st, 'tilt', drift(gt * (isSpeaking ? 0.9 : 0.4), 3.3) * (isSpeaking ? 0.065 : 0.03), sdt);
-      const headLead = spring(st, 'headYaw', lookYaw + turnRate * 0.16 + drift(gt * 0.55, 6.2) * (isSpeaking ? 0.06 : 0.045), sdt);
-      const dNeck = new THREE.Quaternion().setFromAxisAngle(up, headLead * 0.42).multiply(new THREE.Quaternion().setFromAxisAngle(left, nod * 0.38));
-      const dHead = new THREE.Quaternion().setFromAxisAngle(up, headLead * 0.58).multiply(new THREE.Quaternion().setFromAxisAngle(left, nod * 0.62)).multiply(new THREE.Quaternion().setFromAxisAngle(fwd, tilt)).multiply(dNeck);
+      const nod = spring(st, 'nod', lookPitch + (isSpeaking ? speechEnergy * 0.08 + drift(gt * 2, 0.9) * 0.025 : drift(gt * 0.6, 0.9) * 0.018), sdt);
+      const tilt = spring(st, 'tilt', drift(gt * (isSpeaking ? 0.9 : 0.4), 3.3) * (isSpeaking ? 0.055 : 0.025), sdt);
+      const headLead = spring(st, 'headYaw', lookYaw + drift(gt * 0.5, 6.2) * (isSpeaking ? 0.05 : 0.035), sdt);
+      const dNeck = new THREE.Quaternion().setFromAxisAngle(up, headLead * 0.42).multiply(new THREE.Quaternion().setFromAxisAngle(legSwingAxis, nod * 0.38));
+      const dHead = new THREE.Quaternion().setFromAxisAngle(up, headLead * 0.58).multiply(new THREE.Quaternion().setFromAxisAngle(legSwingAxis, nod * 0.62)).multiply(new THREE.Quaternion().setFromAxisAngle(fwd, tilt)).multiply(dNeck);
       const ni = skel.orderIdx.get(neck1), hi = skel.orderIdx.get(headN);
       for (let i = 0; i < J; i++) {
         let cur = i;
@@ -722,23 +744,16 @@ export function buildCombinedClip(skel, {
     }
     if (f === N - 1) for (let i = 0; i < J; i++) _endD[i].copy(Dt[i]);
 
-    // Record exact animated FK hand positions (for rightHandAnchor / leftHandAnchor!)
     if (idxUArmR !== undefined && idxLArmR !== undefined) {
       const shR = skel.W0pos.get(uArmR).clone();
       shR.x += pelvisDX; shR.y += pelvisDY;
-      const pWR = shR
-        .add(skel.armRest.v1R.clone().applyQuaternion(Dt[idxUArmR]))
-        .add(skel.armRest.v2R.clone().applyQuaternion(Dt[idxLArmR]));
-      handPosR.push(pWR);
+      handPosR.push(shR.add(skel.armRest.v1R.clone().applyQuaternion(Dt[idxUArmR])).add(skel.armRest.v2R.clone().applyQuaternion(Dt[idxLArmR])));
     } else handPosR.push(new THREE.Vector3(-0.22, 1.15, 0.35));
 
     if (idxUArmL !== undefined && idxLArmL !== undefined) {
       const shL = skel.W0pos.get(uArmL).clone();
       shL.x += pelvisDX; shL.y += pelvisDY;
-      const pWL = shL
-        .add(skel.armRest.v1L.clone().applyQuaternion(Dt[idxUArmL]))
-        .add(skel.armRest.v2L.clone().applyQuaternion(Dt[idxLArmL]));
-      handPosL.push(pWL);
+      handPosL.push(shL.add(skel.armRest.v1L.clone().applyQuaternion(Dt[idxUArmL])).add(skel.armRest.v2L.clone().applyQuaternion(Dt[idxLArmL])));
     } else handPosL.push(new THREE.Vector3(0.22, 1.15, 0.35));
 
     st.t = gt; states.push(copyState(st));
@@ -763,7 +778,7 @@ export function buildCombinedClip(skel, {
 }
 
 // ============================================================================
-// 4. TEACHER CONTROLLER (Double-Buffered Idle + Live IK + Hand Tracking)
+// 4. TEACHER CONTROLLER
 // ============================================================================
 
 export class TeacherController {
@@ -788,7 +803,7 @@ export class TeacherController {
     this.gesture = 'relax'; this.bodyClock = 0; this.blinkClock = 0;
     this.studentHeadWorld = new THREE.Vector3(0, 1.48, 1.45);
     this.focusMode = 'student'; this.focusTimer = 0;
-    this.walkTarget = null; this.walkEndLookAt = null; this.walkSpeed = 1.25; this.isWalking = false;
+    this.walkTarget = null; this.walkEndLookAt = null; this.walkSpeed = 1.15; this.isWalking = false;
 
     this.ikTargetWorldR = null;
     this.ikTargetWorldL = null;
@@ -809,7 +824,7 @@ export class TeacherController {
   isAudioPlaying() {
     if (this._fileAudio && !this._fileAudio.paused && !this._fileAudio.ended) return true;
     if (this.isSpeaking) return true;
-    if (this.audioCtx && this.audioCtx.currentTime < this._streamNextPlayTime + 0.35) return true;
+    if (this.audioCtx && this.audioCtx.currentTime < this._streamNextPlayTime + 0.4) return true;
     return false;
   }
 
@@ -848,8 +863,15 @@ export class TeacherController {
 
   async loadVsplatFromBytes(bytes, label = 'teacher.vsplat') {
     const model = await new VSplatLoader().parseAsync(bytes.slice(0));
-    model.renderOrder = 15; model.frustumCulled = false;
-    model.traverse(n => { n.userData.isVsplat = true; n.frustumCulled = false; n.renderOrder = 15; for (const m of (Array.isArray(n.material) ? n.material : (n.material ? [n.material] : []))) { m.fog = false; m.depthWrite = false; m.depthTest = false; } });
+    model.renderOrder = 2; model.frustumCulled = false;
+    model.traverse(n => {
+      n.userData.isVsplat = true; n.frustumCulled = false; n.renderOrder = 2;
+      for (const m of (Array.isArray(n.material) ? n.material : (n.material ? [n.material] : []))) {
+        m.fog = false;
+        m.depthTest = true;
+        m.depthWrite = false;
+      }
+    });
     if (this.vsplatModel) { try { this.vsplatModel.stop?.(); } catch {} this.root.remove(this.vsplatModel); }
     if (this.skeletonProxy) { this.root.remove(this.skeletonProxy); this.skeletonProxy = null; }
     this.vsplatModel = model; this.root.add(model); this._lastEndD = null;
@@ -887,7 +909,7 @@ export class TeacherController {
     return this.root.worldToLocal(p);
   }
 
-  async _bakeCompositedClip({ track = null, duration = 2.6, fps = 30, clipName = 'teacher_clip', from = this._tail } = {}) {
+  async _bakeCompositedClip({ track = null, duration = 2.4, fps = 24, clipName = 'teacher_clip', from = this._tail } = {}) {
     if (!this.skelData) return null;
     const face = new LipSyncFace(this.skelData, {
       track,
@@ -904,9 +926,10 @@ export class TeacherController {
       : this.studentHeadWorld;
     const headLookLocal = this._worldToTeacherLocal(lookWorld);
 
+    const walkNorm = this.isWalking ? THREE.MathUtils.clamp((this._speed || 0.7) / this.walkSpeed, 0.25, 1) : 0;
     const res = buildCombinedClip(this.skelData, {
       from, fbxCtx: this.activeFbx?.ctx || null, fbxTimeOffset: this.bodyClock, face, duration, fps, clipName,
-      isSpeaking: this.isSpeaking, isWalking: this.isWalking, turnRate: this.turnRate,
+      isSpeaking: this.isSpeaking, walkSpeedNorm: walkNorm, turnRate: this.turnRate,
       gesture: this.gesture, prevEndD: this._lastEndD,
       ikTargetR: ikLocalR, ikTargetL: ikLocalL, headLookLocal
     });
@@ -925,8 +948,8 @@ export class TeacherController {
     this._clipRebuildNeeded = false;
     this._nextIdleClip = null;
     try {
-      const dur = this.activeFbx ? Math.min(6, Math.max(2, this.activeFbx.ctx.fbxDuration)) : 3.4;
-      const clip = await this._bakeCompositedClip({ track: null, duration: dur, fps: 30, clipName: 'teacher_idle', from: this._stateNow() });
+      const dur = this.activeFbx ? Math.min(6, Math.max(2, this.activeFbx.ctx.fbxDuration)) : 2.6;
+      const clip = await this._bakeCompositedClip({ track: null, duration: dur, fps: 24, clipName: 'teacher_idle', from: this._stateNow() });
       if (!this.isSpeaking && clip) this._playClip(clip, { loop: !!this.activeFbx, startTime: 0 });
     } finally { this._isRebuildingClip = false; }
   }
@@ -935,7 +958,7 @@ export class TeacherController {
     if (this._prebakingIdle || this._nextIdleClip || !this.vsplatModel || !this.skelData || this.isSpeaking || this.activeFbx) return;
     this._prebakingIdle = true;
     try {
-      const clip = await this._bakeCompositedClip({ track: null, duration: 3.4, fps: 30, clipName: 'teacher_idle_next', from: this._tail });
+      const clip = await this._bakeCompositedClip({ track: null, duration: 2.6, fps: 24, clipName: 'teacher_idle_next', from: this._tail });
       if (!this.isSpeaking && !this._clipRebuildNeeded) this._nextIdleClip = clip;
     } catch {} finally { this._prebakingIdle = false; }
   }
@@ -1009,7 +1032,7 @@ export class TeacherController {
     }
   }
 
-  walkTo(p, { lookAtPos = null, speed = 1.25 } = {}) {
+  walkTo(p, { lookAtPos = null, speed = 1.15 } = {}) {
     const t = p.clone ? p.clone() : new THREE.Vector3(...p); t.y = 0;
     if (this.root.position.distanceTo(t) < 0.14) { if (lookAtPos) this.faceToward(lookAtPos, false); return; }
     this.walkTarget = t; this.walkEndLookAt = lookAtPos || null; this.walkSpeed = speed;
@@ -1058,7 +1081,7 @@ export class TeacherController {
     const track = buildTrack(raw, { smooth: this.lipSyncSettings.smooth, carryState: this._faceCarryState });
     this._faceCarryState = track.endState;
     const dur = Math.max(0.25, raw.duration);
-    const clip = await this._bakeCompositedClip({ track, duration: dur, fps: 30, clipName: 'live_speech' });
+    const clip = await this._bakeCompositedClip({ track, duration: dur, fps: 24, clipName: 'live_speech' });
     if (sid !== this._speechSessionId || !clip) return;
     this._visualClipQueue.push({ clip, startAudioTime: segStart, duration: dur });
   }
@@ -1080,7 +1103,7 @@ export class TeacherController {
     const dec = await ctx.decodeAudioData((await f.arrayBuffer()).slice(0)), n = dec.length, mono = new Float32Array(n);
     for (let c = 0; c < dec.numberOfChannels; c++) { const ch = dec.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += ch[i] / dec.numberOfChannels; }
     const raw = analyzeSpeech(mono, dec.sampleRate), track = buildTrack(raw, { smooth: this.lipSyncSettings.smooth });
-    const clip = await this._bakeCompositedClip({ track, duration: raw.duration + 0.3, fps: raw.duration > 40 ? 20 : 30, clipName: 'file_speech' });
+    const clip = await this._bakeCompositedClip({ track, duration: raw.duration + 0.3, fps: raw.duration > 40 ? 20 : 24, clipName: 'file_speech' });
     if (this._fileAudioUrl) URL.revokeObjectURL(this._fileAudioUrl);
     this._fileAudioUrl = URL.createObjectURL(f); const a = new Audio(this._fileAudioUrl); this._fileAudio = a;
     this.isSpeaking = true; this._playClip(clip, { loop: false, startTime: 0 }); await a.play();
@@ -1123,11 +1146,12 @@ export class TeacherController {
     let yawDiff = this.targetYaw - this.root.rotation.y;
     while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
     while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-    const prevTurn = Math.abs(this.turnRate) > 0.15;
-    this.turnRate = THREE.MathUtils.clamp(yawDiff * 1.8, -1, 1);
-    const nowTurn = Math.abs(this.turnRate) > 0.15;
+    const prevTurn = Math.abs(this.turnRate) > 0.35;
+    this.turnRate = THREE.MathUtils.clamp(yawDiff * 1.4, -1, 1);
+    const nowTurn = Math.abs(this.turnRate) > 0.35;
     if (nowTurn !== prevTurn && !this.isSpeaking) this._clipRebuildNeeded = true;
-    this._yawVel = (this._yawVel || 0) + (yawDiff * 20 - (this._yawVel || 0) * 9) * safeDt;
+    this._yawVel = (this._yawVel || 0) + (yawDiff * 12 - (this._yawVel || 0) * 7.2) * safeDt;
+    this._yawVel = THREE.MathUtils.clamp(this._yawVel, -2.4, 2.4);
     this.root.rotation.y += this._yawVel * safeDt;
 
     if (this._fileAudio && this.vsplatModel) {
@@ -1151,18 +1175,16 @@ export class TeacherController {
       }
     }
 
-    // Update live FK hand anchor positions from current animated skeleton frame!
     if (this._seg?.handPosR?.length) {
       const idx = THREE.MathUtils.clamp(Math.round((this.bodyClock - this._seg.start) * this._seg.fps), 0, this._seg.handPosR.length - 1);
       this.rightHandAnchor.position.copy(this._seg.handPosR[idx]);
       this.leftHandAnchor.position.copy(this._seg.handPosL[idx]);
     }
 
-    // Seamless double-buffered idle transition (zero frame stutter!)
     this._idleTimer -= safeDt;
     if (!this.isSpeaking && !this.activeFbx && this._seg) {
       const segElapsed = this.bodyClock - this._seg.start;
-      if (segElapsed >= this._seg.dur - 1.1 && !this._nextIdleClip && !this._prebakingIdle && !this._clipRebuildNeeded) {
+      if (segElapsed >= this._seg.dur - 0.9 && !this._nextIdleClip && !this._prebakingIdle && !this._clipRebuildNeeded) {
         this._prebakeNextIdle();
       }
       if (segElapsed >= this._seg.dur) {
@@ -1193,4 +1215,3 @@ export class TeacherController {
     this.scene.remove(this.root);
   }
 }
-

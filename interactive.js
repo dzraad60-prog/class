@@ -247,6 +247,15 @@ export class InteractiveWorld {
     this.glbLib.setBaseUrl(url);
   }
 
+  async initModels() {
+    await this.glbLib.discoverModels();
+    return this.glbLib.getAvailableFilenames();
+  }
+
+  getAvailableGlbModels() {
+    return this.glbLib.getAvailableFilenames();
+  }
+
   _buildClassroom() {
     const W = 8.4, D = 8.4, H = 3.6;
     const floorMat = this.matLib.getMaterial({ material: 'wood', texture: 'wood_grain', color: '#8b623f' });
@@ -279,7 +288,6 @@ export class InteractiveWorld {
     this.smartboard.group.position.set(-0.15, 1.65, -D / 2 + 0.06);
     this.scene.add(this.smartboard.group);
 
-    // Teacher's Desk
     const deskMat = this.matLib.getMaterial({ material: 'wood', texture: 'wood_grain', color: '#9b6b43' });
     const legMat = this.matLib.getMaterial({ material: 'metal', color: '#374151' });
     const desk = new THREE.Group();
@@ -295,7 +303,6 @@ export class InteractiveWorld {
     this.classroomGroup.add(desk);
     this.colliders.push({ minX: 1.32, maxX: 2.78, minZ: -2.74, maxZ: -1.96, topY: 0.78 });
 
-    // Center demo mat
     const rug = new THREE.Mesh(
       new THREE.CircleGeometry(1.15, 36),
       this.matLib.getMaterial({ material: 'fabric', texture: 'woven', color: '#264653' })
@@ -322,7 +329,6 @@ export class InteractiveWorld {
   }
 
   _nextFreeSlot() {
-    // Pick a slot furthest from existing objects so objects never pile up on top of each other
     let best = DEMO_SLOTS[this._slotIdx % DEMO_SLOTS.length];
     let bestMinD = -1;
     for (const cand of DEMO_SLOTS) {
@@ -337,14 +343,7 @@ export class InteractiveWorld {
     return best.clone();
   }
 
-  /**
-   * Smart Object Spawner:
-   *  1. Special physics types: cloth -> Verlet cloth | water_container/beaker -> sloshing liquid vessel
-   *  2. GLB lookup by concept/name: checks models/<name>.glb (e.g. tree.glb)
-   *  3. Procedural fallback: compiles improvised multi-part PBR geometry from parts[]
-   */
   async spawnObject(params = {}, handWorldPos = null) {
-    // Keep classroom uncluttered: auto-dissolve oldest object if > 4 active
     if (this.objects.size >= 4) {
       const oldestKey = this.objects.keys().next().value;
       if (oldestKey) this.removeObject(oldestKey, true);
@@ -397,20 +396,17 @@ export class InteractiveWorld {
       });
       source = 'procedural_liquid';
     } else {
-      // Try loading models/<concept>.glb first!
       const glbCandidate = params.concept || params.model_name || params.name || '';
-      if (glbCandidate) {
-        built = await this.glbLib.tryLoadConcept(glbCandidate, Number(params.targetSize || 0.54));
-        if (built) source = `glb:${built.fromGlb}.glb`;
+      if (glbCandidate || params.name) {
+        built = await this.glbLib.tryLoadConcept(glbCandidate, Number(params.targetSize || 0.54), params.name || '');
+        if (built) source = `glb:${built.fromGlb}`;
       }
-      // Fallback: compile improvised multi-part 3D geometry
       if (!built && params.parts) {
         built = compileDynamicObject(this.matLib, params);
         if (built) source = 'procedural_parts';
       }
     }
 
-    // Last-resort creative procedural crystal/atom fallback if both GLB and parts[] were missing
     if (!built) {
       built = compileDynamicObject(this.matLib, {
         name: baseLabel,
@@ -557,19 +553,18 @@ export class InteractiveWorld {
     const rec = this.objects.get(id);
     if (!rec || !teacher) return false;
     this.getObjectWorldPos(id, _vA);
-    // If far away, walk closer to demonstration spot
     const distXZ = Math.hypot(_vA.x - teacher.root.position.x, _vA.z - teacher.root.position.z);
     if (distXZ > 1.1) {
       const approach = _vA.clone().lerp(teacher.root.position, 0.55);
       approach.y = 0;
       teacher.walkTo(approach, { lookAtPos: teacher.studentHeadWorld });
     }
-    // Hold object up comfortably at chest/presentation height in front of teacher
-    const holdPos = teacher.root.position.clone().add(new THREE.Vector3(hand === 'left' ? 0.24 : -0.18, 1.22, 0.42));
+    teacher.root.updateMatrixWorld(true);
+    const holdPos = teacher.root.localToWorld(new THREE.Vector3(hand === 'left' ? 0.24 : -0.2, 1.22, 0.44));
     teacher.heldObject = rec;
     teacher.holdInHand(holdPos, hand, 10.0);
     const anchor = teacher.getHandAnchor(hand);
-    this.attachToAnchor(id, anchor, 'teacher', new THREE.Vector3(0, 0.05, 0.08));
+    this.attachToAnchor(id, anchor, 'teacher', new THREE.Vector3(0, 0.04, 0.08));
     this.vfx.burstParticles(_vA, { count: 12, color: 0xffe066, speed: 0.5 });
     return true;
   }
@@ -828,7 +823,6 @@ export class InteractiveWorld {
       rec.velocity.y -= 9.81 * safeDt;
       rec.velocity.multiplyScalar(1 - 0.08 * safeDt);
       rec.object.position.addScaledVector(rec.velocity, safeDt);
-      // Gradually settle liquid tilt upright on floor
       if (rec.isLiquid) rec.object.rotation.z = THREE.MathUtils.lerp(rec.object.rotation.z, 0, 1 - Math.exp(-safeDt * 4));
 
       const halfH = Math.max(0.08, (rec.dims?.H ?? 0.3) * 0.5 * rec.object.scale.y);

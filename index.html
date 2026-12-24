@@ -28,7 +28,7 @@
     }
     #panel {
       position: fixed; z-index: 8; top: 58px; left: 12px;
-      width: min(360px, calc(100vw - 24px)); max-height: calc(100vh - 74px);
+      width: min(370px, calc(100vw - 24px)); max-height: calc(100vh - 74px);
       overflow: auto; padding: 13px; border: 1px solid #ffffff2b;
       border-radius: 12px; background: #101923f2; backdrop-filter: blur(10px);
     }
@@ -55,7 +55,7 @@
     .row { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
     .row button { flex: 1; }
     .rangeRow {
-      display: grid; grid-template-columns: 64px 1fr 38px;
+      display: grid; grid-template-columns: 72px 1fr 44px;
       gap: 6px; align-items: center; font-size: 12px; color: #b9c8d8; margin-top: 5px;
     }
     .small { color: #9babbc; font-size: 11px; line-height: 1.45; margin-top: 6px; }
@@ -135,7 +135,7 @@
     </div>
 
     <label><input id="proactiveOn" type="checkbox" checked style="width:auto"> الأستاذ يبادر بالكلام إذا سكت التلميذ</label>
-    <label><input id="echoShieldOn" type="checkbox" checked style="width:auto"> منع الصدى والتكرار (Echo Shield + Noise Gate)</label>
+    <label><input id="echoShieldOn" type="checkbox" checked style="width:auto"> حماية الصدى مع المقاطعة الفورية (Barge-In)</label>
 
     <div class="row">
       <button id="askTextBtn" type="button">إرسال</button>
@@ -164,12 +164,20 @@
     <label>Override Skeleton GLB (optional)</label>
     <input id="skeletonFile" type="file" accept=".glb,model/gltf-binary">
 
-    <label>SPZ Classroom Environment (auto-hides built-in room)</label>
+    <hr>
+    <h3>SPZ Classroom &amp; SmartBoard Alignment</h3>
     <input id="spz" type="file" accept=".spz,.ply,.splat">
     <div class="row">
       <button id="loadSpz" type="button">Load SPZ</button>
       <button id="flipSpz" type="button">Flip SPZ</button>
+      <button id="snapSpzFloorBtn" type="button">Snap Floor Y=0</button>
     </div>
+    <div class="rangeRow"><span>SPZ X</span><input id="spzX" type="range" min="-5" max="5" step="0.05" value="0"><span id="spzXVal">0.00</span></div>
+    <div class="rangeRow"><span>SPZ Floor Y</span><input id="spzY" type="range" min="-4" max="4" step="0.05" value="0"><span id="spzYVal">0.00</span></div>
+    <div class="rangeRow"><span>SPZ Z</span><input id="spzZ" type="range" min="-5" max="5" step="0.05" value="0"><span id="spzZVal">0.00</span></div>
+    <div class="rangeRow"><span>SPZ Yaw°</span><input id="spzRotY" type="range" min="-180" max="180" step="2" value="0"><span id="spzRotYVal">0°</span></div>
+    <div class="rangeRow"><span>SPZ Scale</span><input id="spzScale" type="range" min="0.3" max="2.5" step="0.05" value="1"><span id="spzScaleVal">1.00</span></div>
+    <div class="rangeRow"><span>Board Z</span><input id="boardZ" type="range" min="-5.5" max="-1.2" step="0.05" value="-4.14"><span id="boardZVal">-4.14</span></div>
     <div class="row">
       <button id="toggleRoomBtn" type="button">Hide/Show Room</button>
       <button id="toggleBoardBtn" type="button">Hide/Show Board</button>
@@ -259,7 +267,8 @@
       const obj = {
         repoBaseUrl: document.querySelector('#repoUrlInput').value.trim() || './',
         proxyWsUrl: document.querySelector('#proxyUrlInput').value.trim(),
-        apiKey: document.querySelector('#apiKeyInput').value.trim()
+        apiKey: document.querySelector('#apiKeyInput').value.trim(),
+        spzTransform: spzTransform
       };
       localStorage.setItem(STORE_KEY, JSON.stringify(obj));
       say('تم حفظ المفتاح والإعدادات محلياً في المتصفح.');
@@ -317,7 +326,7 @@
       onObjectEvent: (evt, data) => {
         markStudentActive();
         if (!liveClient.isConnected() || liveClient.toolBusy || teacher.isAudioPlaying()) return;
-        if (evt === 'student_tap') liveClient.sendTextTurn(`[التلميذ لمس ${data.object_id}] علّق عليه بجملة قصيرة مرحة بالدارجة ووجّهه لخطوة جديدة!`);
+        if (evt === 'student_tap') liveClient.sendTextTurn(`[التلميذ لمس ${data.object_id}] علّق عليه بجملة قصيرة مرحة بالدارجة!`);
       }
     });
     world.setupVRControllers(renderer);
@@ -348,62 +357,62 @@
       const sel = document.querySelector('#lessonSelect');
       currentLessonKey = sel.value;
       currentTopic = sel.options[sel.selectedIndex]?.textContent || currentTopic;
+      const glbList = world.getAvailableGlbModels();
+      const glbHint = glbList.length
+        ? `ملفات 3D الجاهزة الموجودة حالياً في مجلد models/: ${glbList.join(', ')}. عند استدعاء create_3d_object إذا كان المفهوم موجوداً أو قريباً من هذه الملفات مرّر اسمه في concept ليتم تحميله مباشرة.`
+        : '';
       return [
         `أنت أستاذ جزائري مرح، ذكي، ومبدع، تدرّس تلميذاً في السنة الأولى متوسط (1AM) داخل قسم ثلاثي الأبعاد تفاعلي.`,
         `الدرس الآن: ${currentTopic}.`,
+        glbHint,
         `قواعد إلزامية:`,
-        `1. تكلم باللهجة الجزائرية البسيطة والمرحة. كلامك قصير ومباشر (جملة أو جملتان فقط، بدون تكرار نفس الجمل!) ثم اسأل التلميذ سؤالاً واحداً سهلاً لتتأكد أنه متبع.`,
-        `2. الكتابة على السبورة (write_board) باللغة العربية دائماً (ما عدا الإنجليزية/الفرنسية للمفردات الأجنبية).`,
-        `3. لإنشاء أي مجسم 3D، استعمل create_3d_object: مرّر دائماً concept بالإنجليزية المفردة (مثل "tree", "apple", "volcano", "battery", "planet", "microscope") ليبحث النظام في models/<concept>.glb، ومعه أيضاً مصفوفة parts مفصلة من 6 إلى 16 جزءاً مبتكراً (أشكال متنوعة وخامات ونقوش وألوان وحركات anim) حتى يبنيه فوراً بشكل مبهر إذا لم يوجد ملف GLB!`,
-        `4. لا تكرر نفس المجسم مرتين أبداً! نوّع الأفكار، وامسك المجسمات أو أشر إليها بيديك عبر teacher_interact(action="grab" أو "point")، وذوّب المجسمات القديمة بـ modify_or_dissolve_3d(action="dissolve") عند الانتقال لفكرة جديدة.`,
-        `5. استعمل draw_air_curve لرسم مسارات ومنحنيات مضيئة في الهواء تتبعها يدك!`,
+        `1. تكلم باللهجة الجزائرية البسيطة والمرحة. كلامك قصير ومباشر (جملة أو جملتان فقط، وممنوع منعاً باتاً تكرار نفس الكلام!). بعد كلامك اسكت فوراً لتسمع التلميذ.`,
+        `2. استدعِ الأدوات أولاً ثم تكلم مرة واحدة باختصار.`,
+        `3. الكتابة على السبورة (write_board) باللغة العربية دائماً (ما عدا الإنجليزية/الفرنسية للمفردات الأجنبية).`,
+        `4. لإنشاء أي مجسم 3D، استعمل create_3d_object: مرّر دائماً concept بالإنجليزية (مثل "graduated_cylinder", "balance", "candle", "magnet", "tree", "volcano") مع مصفوفة parts مفصلة من 6 إلى 14 جزءاً (حتى يبنيه بشكل احترافي إذا لم يوجد GLB).`,
+        `5. لا تكرر نفس المجسم مرتين أبداً! استعمل teacher_interact(action="grab" أو "point") لتمسك المجسمات أو تشير إليها بيدك، وذوّب القديمة بـ modify_or_dissolve_3d(action="dissolve").`,
         lessonsRawText ? '\n' + lessonsRawText.slice(0, 1400) : ''
-      ].join('\n');
+      ].filter(Boolean).join('\n');
     }
 
     const GEMINI_TOOLS = [{
       functionDeclarations: [
         {
           name: 'create_3d_object',
-          description: 'إنشاء مجسم 3D جديد في القسم. يبحث أولاً عن models/<concept>.glb وإذا لم يجده يركّب فوراً المجسم المبتكر من مصفوفة parts التفصيلية.',
+          description: 'إنشاء مجسم 3D جديد في القسم. يبحث بذكاء أولاً في ملفات models/*.glb المطابقة لـ concept وإذا لم يجد ملفاً يركّب فوراً المجسم المبتكر من مصفوفة parts التفصيلية.',
           parameters: {
             type: 'OBJECT',
             properties: {
-              concept: { type: 'STRING', description: 'اسم المفهوم بالإنجليزية المفردة للبحث عن GLB مثل: tree, volcano, atom, rocket, heart, magnet, apple, microscope' },
+              concept: { type: 'STRING', description: 'اسم المفهوم بالإنجليزية للبحث عن GLB مثل: balance, candle, magnet, graduated_cylinder, rock, plastic_water_bottle, ice_cube, ruler, protractor, compass, tree, volcano, atom' },
               name: { type: 'STRING', description: 'اسم عربي قصير ومميز للمجسم' },
               targetSize: { type: 'NUMBER', description: 'الحجم بالمتر (0.45 إلى 0.65)' },
               spin: { type: 'BOOLEAN', description: 'تدوير مستمر بطيء للمعاينة' },
               parts: {
                 type: 'ARRAY',
-                description: 'مصفوفة من 6 إلى 16 جزءاً هندسياً مفصلاً لتكوين الشكل بشكل جمالي كامل ومترابط',
+                description: 'مصفوفة من 6 إلى 14 جزءاً هندسياً مفصلاً لتكوين الشكل بشكل جمالي كامل ومترابط',
                 items: {
                   type: 'OBJECT',
                   properties: {
                     shape: { type: 'STRING', description: 'box | rounded_box | sphere | hemisphere | ellipsoid | cylinder | cone | pyramid | torus | torus_knot | capsule | ring | plane | icosahedron | dodecahedron | crystal | lathe | extrude_polygon | tube | helix' },
-                    pos: { type: 'ARRAY', items: { type: 'NUMBER' }, description: 'الموضع النسبي [x,y,z] حول [0,0,0]' },
-                    rot: { type: 'ARRAY', items: { type: 'NUMBER' }, description: 'الدوران بالدرجات [rx,ry,rz]' },
-                    size: { type: 'ARRAY', items: { type: 'NUMBER' }, description: 'الأبعاد: للمكعب [w,h,d]، للكرة [r]، للاسطوانة [rTop,rBot,h]، للطوروس [R,tube]' },
-                    color: { type: 'STRING', description: 'لون hex مثل #10b981' },
+                    pos: { type: 'ARRAY', items: { type: 'NUMBER' } },
+                    rot: { type: 'ARRAY', items: { type: 'NUMBER' } },
+                    size: { type: 'ARRAY', items: { type: 'NUMBER' } },
+                    color: { type: 'STRING' },
                     material: { type: 'STRING', description: 'plastic | leather | wood | fabric | metal | gold | silver | glass | liquid | rubber | ceramic | stone | neon | glossy | matte' },
                     texture: { type: 'STRING', description: 'grain | wood_grain | bark | leaf | woven | brushed | marble | brick | checker | stripes | dots | grid | stone | ripple | circuit | scales | fur | galaxy' },
-                    radial_count: { type: 'NUMBER', description: 'لتكرار الجزء دائرياً (مثل بتلات أو إلكترونات أو أرجل أو أغصان)' },
-                    mirror: { type: 'STRING', description: 'x أو z لعكس الجزء تلقائياً على الجانب الآخر' },
-                    turns: { type: 'NUMBER', description: 'عدد اللفات للشكل الحلزوني helix' },
-                    radius: { type: 'NUMBER', description: 'نصف قطر الأنبوب لـ tube أو helix' },
-                    profile: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'NUMBER' } }, description: 'نقاط [[r,y],...] لشكل lathe' },
-                    pts: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'NUMBER' } }, description: 'نقاط [[x,y],...] لشكل extrude_polygon' },
-                    path: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'NUMBER' } }, description: 'مسار [[x,y,z],...] لشكل tube' },
+                    radial_count: { type: 'NUMBER' },
+                    mirror: { type: 'STRING' },
+                    turns: { type: 'NUMBER' },
+                    radius: { type: 'NUMBER' },
+                    profile: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'NUMBER' } } },
+                    pts: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'NUMBER' } } },
+                    path: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'NUMBER' } } },
                     anim: {
                       type: 'OBJECT',
                       properties: {
-                        spin_x: { type: 'NUMBER' },
-                        spin_y: { type: 'NUMBER' },
-                        spin_z: { type: 'NUMBER' },
-                        pulse: { type: 'NUMBER' },
-                        pendulum: { type: 'NUMBER' },
-                        orbit: { type: 'NUMBER' },
-                        bob: { type: 'NUMBER' },
-                        speed: { type: 'NUMBER' }
+                        spin_x: { type: 'NUMBER' }, spin_y: { type: 'NUMBER' }, spin_z: { type: 'NUMBER' },
+                        pulse: { type: 'NUMBER' }, pendulum: { type: 'NUMBER' }, orbit: { type: 'NUMBER' },
+                        bob: { type: 'NUMBER' }, speed: { type: 'NUMBER' }
                       }
                     }
                   },
@@ -422,11 +431,8 @@
             properties: {
               object_id: { type: 'STRING' },
               shape: { type: 'STRING', description: 'box | cylinder' },
-              length: { type: 'NUMBER', description: 'الطول أو القطر بالمتر (0.25 إلى 0.55)' },
-              width: { type: 'NUMBER', description: 'العرض بالمتر' },
-              height: { type: 'NUMBER', description: 'الارتفاع بالمتر' },
-              fill: { type: 'NUMBER', description: 'نسبة الامتلاء من 0.05 إلى 0.92' },
-              color: { type: 'STRING', description: 'لون السائل مثل #0ea5e9' }
+              length: { type: 'NUMBER' }, width: { type: 'NUMBER' }, height: { type: 'NUMBER' },
+              fill: { type: 'NUMBER' }, color: { type: 'STRING' }
             },
             required: ['fill']
           }
@@ -442,7 +448,7 @@
           parameters: {
             type: 'OBJECT',
             properties: {
-              object_id: { type: 'STRING', description: 'معرّف المجسم' },
+              object_id: { type: 'STRING' },
               action: { type: 'STRING', description: 'dissolve | resize | fill_liquid | explode | drop_physics | spin' },
               length: { type: 'NUMBER' }, width: { type: 'NUMBER' }, height: { type: 'NUMBER' },
               fill: { type: 'NUMBER' }, value: { type: 'NUMBER' }
@@ -457,24 +463,24 @@
             type: 'OBJECT',
             properties: {
               action: { type: 'STRING', description: 'grab | point | release | walk' },
-              object_id: { type: 'STRING', description: 'معرّف المجسم المراد مسكه أو الإشارة إليه' },
+              object_id: { type: 'STRING' },
               hand: { type: 'STRING', description: 'right | left' },
-              location: { type: 'STRING', description: 'board | center | desk (مع walk)' }
+              location: { type: 'STRING', description: 'board | center | desk' }
             },
             required: ['action']
           }
         },
         {
           name: 'write_board',
-          description: 'الكتابة على السبورة الذكية باللغة العربية فقط (العناوين والنقاط والقوانين).',
+          description: 'الكتابة على السبورة الذكية باللغة العربية فقط.',
           parameters: {
             type: 'OBJECT',
             properties: {
               mode: { type: 'STRING', description: 'write | formula | clear' },
-              title: { type: 'STRING', description: 'العنوان بالعربية فقط' },
-              lines: { type: 'ARRAY', description: 'سطور قصيرة بالعربية فقط', items: { type: 'STRING' } },
-              formula: { type: 'STRING', description: 'القانون بالعربية مثل: الحجم = الطول × العرض × الارتفاع' },
-              subtitle: { type: 'STRING', description: 'شرح سطر واحد بالعربية فقط' }
+              title: { type: 'STRING' },
+              lines: { type: 'ARRAY', items: { type: 'STRING' } },
+              formula: { type: 'STRING' },
+              subtitle: { type: 'STRING' }
             },
             required: ['mode']
           }
@@ -485,7 +491,7 @@
           parameters: {
             type: 'OBJECT',
             properties: {
-              points: { type: 'ARRAY', description: 'نقاط المسار ثلاثي الأبعاد [[x,y,z],...] حول [0.05, 1.3, -1.0]', items: { type: 'ARRAY', items: { type: 'NUMBER' } } },
+              points: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'NUMBER' } } },
               color: { type: 'STRING' }
             },
             required: ['points']
@@ -534,8 +540,7 @@
               object_id: rec.id,
               source: rec.source,
               active_objects: world.getSceneSummary(),
-              already_created_avoid_repeating: world.recentNames,
-              note: 'تم إنشاء المجسم بنجاح! اشرحه باختصار (جملتين فقط) واسأل التلميذ سؤالاً واحداً سهلاً.'
+              avoid_repeating: world.recentNames
             };
           }
           case 'create_liquid_container': {
@@ -638,7 +643,7 @@
     }
 
     // =========================================================================
-    // 4. GEMINI LIVE WEBSOCKET + HARDWARE-SYNCED ECHO SHIELD & NOISE GATE
+    // 4. GEMINI LIVE WEBSOCKET + INSTANT VOICE BARGE-IN + FAST VAD
     // =========================================================================
     function base64ToFloat32PCM16(b64) {
       const binStr = atob(b64), bytes = new Uint8Array(binStr.length);
@@ -666,7 +671,6 @@
         this.micStream = null; this.micCtx = null; this.micNode = null; this.micEnabled = false;
         this.awaitingTurnResponse = false;
         this.toolBusy = false;
-        this.micGateUntilMs = 0;
       }
       isConnected() { return !!(this.ws && this.ws.readyState === WebSocket.OPEN && this.setupDone); }
 
@@ -717,7 +721,7 @@
           };
         });
 
-        this.sendTextTurn(`رحّب بالتلميذ بالدارجة في جملة قصيرة مرحة، اكتب عنوان درس (${currentTopic}) بالعربية على السبورة بـ write_board، وابتكر أول مجسم 3D عبر create_3d_object ثم اسأل الطفل سؤالاً واحداً سهلاً!`);
+        this.sendTextTurn(`رحّب بالتلميذ بالدارجة في جملة قصيرة، اكتب عنوان درس (${currentTopic}) بالعربية على السبورة بـ write_board، واعرض أول مجسم مناسب بـ create_3d_object ثم اسأل الطفل سؤالاً واحداً سهلاً!`);
       }
 
       async _handleServerMessage(msg) {
@@ -743,7 +747,7 @@
               }
               await teacher.pushSpeechChunk(base64ToFloat32PCM16(part.inlineData.data), this.speechSessionId);
               const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
-              echoShieldUntilMs = performance.now() + remMs + 900;
+              echoShieldUntilMs = performance.now() + remMs + 500;
             }
           }
           if (sc.turnComplete) {
@@ -751,11 +755,12 @@
             this.awaitingTurnResponse = false;
             const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
             lastTeacherEndMs = performance.now() + remMs;
-            echoShieldUntilMs = performance.now() + remMs + 950;
+            echoShieldUntilMs = performance.now() + remMs + 550;
           }
         }
         if (msg.toolCall?.functionCalls?.length) {
           this.toolBusy = true;
+          lastTeacherEndMs = performance.now();
           try {
             const functionResponses = [];
             for (const fn of msg.toolCall.functionCalls) {
@@ -784,24 +789,57 @@
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
         const source = ctx.createMediaStreamSource(stream);
         const proc = ctx.createScriptProcessor(2048, 1, 1);
+        let tailSilenceFrames = 0;
+        let bargeInStreak = 0;
+        let zeroPacketB64 = null;
+
         proc.onaudioprocess = ev => {
           if (!this.isConnected() || !this.micEnabled) return;
           const now = performance.now();
-          if (document.querySelector('#echoShieldOn').checked && (teacher.isAudioPlaying() || now < echoShieldUntilMs)) return;
-
           const samples = ev.inputBuffer.getChannelData(0);
           let sq = 0;
           for (let i = 0; i < samples.length; i += 4) sq += samples[i] * samples[i];
           const rms = Math.sqrt(sq / (samples.length / 4));
 
-          // Noise gate + 550ms speech hangover so room hum never triggers false repeats
-          if (rms > 0.018) {
-            this.micGateUntilMs = now + 550;
-            markStudentActive();
-          }
-          if (document.querySelector('#echoShieldOn').checked && now > this.micGateUntilMs) return;
+          const shieldEnabled = document.querySelector('#echoShieldOn').checked;
+          const teacherTalking = teacher.isAudioPlaying() || now < echoShieldUntilMs;
 
-          this.ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: float32ToBase64PCM16(samples, ctx.sampleRate, 16000) } } }));
+          if (teacherTalking) {
+            // Instant Barge-In: if user speaks loudly enough above speaker AEC residual, interrupt teacher immediately!
+            const bargeThreshold = shieldEnabled ? 0.048 : 0.018;
+            if (rms > bargeThreshold) {
+              bargeInStreak++;
+              if (!shieldEnabled || bargeInStreak >= 2) {
+                teacher.interruptSpeech();
+                echoShieldUntilMs = 0;
+                this.awaitingTurnResponse = false;
+                bargeInStreak = 0;
+                tailSilenceFrames = 14;
+                markStudentActive();
+                this.ws.send(JSON.stringify({
+                  realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: float32ToBase64PCM16(samples, ctx.sampleRate, 16000) } }
+                }));
+              }
+            } else {
+              bargeInStreak = 0;
+            }
+            return;
+          }
+
+          bargeInStreak = 0;
+          if (rms > 0.015) {
+            tailSilenceFrames = 14;
+            markStudentActive();
+            this.ws.send(JSON.stringify({
+              realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: float32ToBase64PCM16(samples, ctx.sampleRate, 16000) } }
+            }));
+          } else if (!shieldEnabled || tailSilenceFrames > 0) {
+            if (tailSilenceFrames > 0) tailSilenceFrames--;
+            if (!zeroPacketB64) zeroPacketB64 = float32ToBase64PCM16(new Float32Array(samples.length), ctx.sampleRate, 16000);
+            this.ws.send(JSON.stringify({
+              realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: zeroPacketB64 } }
+            }));
+          }
         };
         source.connect(proc); proc.connect(ctx.destination);
         this.micStream = stream; this.micCtx = ctx; this.micNode = proc; this.micEnabled = true;
@@ -823,20 +861,87 @@
       if (!document.querySelector('#proactiveOn').checked || !liveClient.isConnected()) return;
       if (teacher.isAudioPlaying() || liveClient.awaitingTurnResponse || liveClient.toolBusy) return;
       const now = performance.now(), quietSince = Math.max(lastStudentActivityMs, lastTeacherEndMs);
-      const waitMs = silenceNudgeCount === 0 ? 15000 : silenceNudgeCount === 1 ? 28000 : 45000;
+      const waitMs = silenceNudgeCount === 0 ? 18000 : silenceNudgeCount === 1 ? 32000 : 48000;
       if (now - quietSince >= waitMs) {
         silenceNudgeCount++;
         lastTeacherEndMs = now;
-        liveClient.sendTextTurn(`[صمت] التلميذ ما زال ساكتاً. قدّم فكرة جديدة مختلفة تماماً عما سبق (${world.recentNames.join('، ')}) عبر create_3d_object أو teacher_interact أو draw_air_curve، بجملة قصيرة مرحة وسؤال واحد سهل!`);
+        liveClient.sendTextTurn(`[صمت] التلميذ ساكت. بدون تكرار ما قلته سابقاً، اقترح خطوة جديدة ممتعة (${world.recentNames.join('، ')}) عبر create_3d_object أو teacher_interact، واسأل سؤالاً واحداً قصيراً!`);
       }
     }, 2000);
 
     // =========================================================================
-    // 5. UI BINDINGS + AUTO-LOAD models/skeleton.glb & models/teacher.vsplat
+    // 5. SPZ CLASSROOM ALIGNMENT + UI BINDINGS + AUTO-LOAD
     // =========================================================================
+    let activeSpz = null;
+    const spzTransform = Object.assign(
+      { x: 0, y: 0, z: 0, rotYDeg: 0, scale: 1, flipped: false, boardZ: -4.14 },
+      savedCfg.spzTransform || {}
+    );
+
+    function applySpzAndBoardTransform() {
+      if (activeSpz) {
+        activeSpz.position.set(spzTransform.x, spzTransform.y, spzTransform.z);
+        activeSpz.rotation.set(spzTransform.flipped ? Math.PI : 0, THREE.MathUtils.degToRad(spzTransform.rotYDeg), 0);
+        activeSpz.scale.setScalar(spzTransform.scale);
+        activeSpz.updateMatrixWorld(true);
+      }
+      if (world.smartboard?.group) {
+        world.smartboard.group.position.z = spzTransform.boardZ;
+      }
+      document.querySelector('#spzX').value = spzTransform.x;
+      document.querySelector('#spzXVal').textContent = spzTransform.x.toFixed(2);
+      document.querySelector('#spzY').value = spzTransform.y;
+      document.querySelector('#spzYVal').textContent = spzTransform.y.toFixed(2);
+      document.querySelector('#spzZ').value = spzTransform.z;
+      document.querySelector('#spzZVal').textContent = spzTransform.z.toFixed(2);
+      document.querySelector('#spzRotY').value = spzTransform.rotYDeg;
+      document.querySelector('#spzRotYVal').textContent = `${Math.round(spzTransform.rotYDeg)}°`;
+      document.querySelector('#spzScale').value = spzTransform.scale;
+      document.querySelector('#spzScaleVal').textContent = spzTransform.scale.toFixed(2);
+      document.querySelector('#boardZ').value = spzTransform.boardZ;
+      document.querySelector('#boardZVal').textContent = spzTransform.boardZ.toFixed(2);
+    }
+
+    function snapSpzFloorToZero() {
+      if (!activeSpz) return;
+      activeSpz.position.y = 0;
+      activeSpz.updateMatrixWorld(true);
+      let box = null;
+      try {
+        if (typeof activeSpz.getBoundingBox === 'function') box = activeSpz.getBoundingBox();
+      } catch {}
+      if (!box || box.isEmpty()) {
+        box = new THREE.Box3().setFromObject(activeSpz);
+      }
+      if (box && !box.isEmpty() && Number.isFinite(box.min.y)) {
+        // Shift floor level so bottom of SPZ sits at Y = 0 (teacher's feet)
+        spzTransform.y = Number((-box.min.y * spzTransform.scale).toFixed(2));
+        applySpzAndBoardTransform();
+        saveSettings();
+        say(`SPZ floor snapped to Y=0 (offset ${spzTransform.y.toFixed(2)}m)`);
+      }
+    }
+
+    for (const [id, key, fmt] of [
+      ['spzX', 'x', v => v.toFixed(2)],
+      ['spzY', 'y', v => v.toFixed(2)],
+      ['spzZ', 'z', v => v.toFixed(2)],
+      ['spzRotY', 'rotYDeg', v => `${Math.round(v)}°`],
+      ['spzScale', 'scale', v => v.toFixed(2)],
+      ['boardZ', 'boardZ', v => v.toFixed(2)]
+    ]) {
+      document.getElementById(id).oninput = e => {
+        spzTransform[key] = Number(e.target.value);
+        document.getElementById(id + 'Val').textContent = fmt(spzTransform[key]);
+        applySpzAndBoardTransform();
+      };
+      document.getElementById(id).onchange = saveSettings;
+    }
+
     document.querySelector('#repoUrlInput').value = APP_CONFIG.repoBaseUrl;
     document.querySelector('#proxyUrlInput').value = APP_CONFIG.geminiProxyWsUrl;
     document.querySelector('#apiKeyInput').value = APP_CONFIG.geminiApiKey;
+    applySpzAndBoardTransform();
 
     document.querySelector('#saveKeyBtn').onclick = saveSettings;
     document.querySelector('#clearKeyBtn').onclick = () => {
@@ -863,6 +968,7 @@
       try {
         if (liveClient.isConnected()) { liveClient.disconnect(); say('تم قطع الاتصال.'); return; }
         saveSettings();
+        await world.initModels();
         await liveClient.connect({
           proxyWsUrl: document.querySelector('#proxyUrlInput').value.trim(),
           apiKey: document.querySelector('#apiKeyInput').value.trim(),
@@ -891,13 +997,18 @@
     document.querySelector('#textPromptInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendTextFromUI(); });
 
     document.querySelector('#resetDemoBtn').onclick = () => { world.clearAllObjects(); lastObjectId = null; teacher.clearIK(); say('Cleared.'); };
-    document.querySelector('#toggleRoomBtn').onclick = () => world.setClassroomVisible(!world.classroomVisible, true);
+    document.querySelector('#toggleRoomBtn').onclick = () => {
+      world.setClassroomVisible(!world.classroomVisible, true);
+      if (world.classroomVisible) { spzTransform.boardZ = -4.14; applySpzAndBoardTransform(); }
+    };
     document.querySelector('#toggleBoardBtn').onclick = () => world.setSmartboardVisible(!world.smartboard.group.visible);
 
     async function loadAutoAssets() {
       const base = (document.querySelector('#repoUrlInput').value.trim() || './').replace(/\/?$/, '/');
       teacher.repoBaseUrl = base;
       world.setRepoBaseUrl(base);
+      const glbs = await world.initModels();
+      if (glbs.length) console.log('Discovered models/*.glb:', glbs);
       try { await teacher.loadSkeletonFromRepo(); } catch (e) { fail(e); }
       try {
         const url = base + APP_CONFIG.teacherVsplatPath;
@@ -925,7 +1036,6 @@
       } catch (e) { fail(e); }
     };
 
-    let activeSpz = null;
     document.querySelector('#loadSpz').onclick = async () => {
       try {
         const f = document.querySelector('#spz').files?.[0]; if (!f) throw new Error('Choose an SPZ file first.');
@@ -933,12 +1043,25 @@
         const splat = new SplatMesh({ fileBytes: bytes, fileName: f.name, lod: true });
         await splat.initialized; splat.frustumCulled = false; splat.renderOrder = -10;
         splat.traverse?.(n => { n.renderOrder = -10; for (const m of (Array.isArray(n.material) ? n.material : (n.material ? [n.material] : []))) m.depthWrite = false; });
-        if (activeSpz) scene.remove(activeSpz); activeSpz = splat; scene.add(splat);
-        scene.background = new THREE.Color(0x0b1118); world.setClassroomVisible(false, true);
-        say('SPZ loaded! Built-in room hidden.');
+        if (activeSpz) scene.remove(activeSpz);
+        activeSpz = splat;
+        scene.add(splat);
+        scene.background = new THREE.Color(0x0b1118);
+        world.setClassroomVisible(false, true);
+        // Move SmartBoard closer so SPZ walls don't hide it, and snap floor to Y=0
+        if (spzTransform.boardZ < -3.4) spzTransform.boardZ = -2.85;
+        applySpzAndBoardTransform();
+        snapSpzFloorToZero();
+        say('SPZ loaded! Use SPZ sliders in Tools to fine-tune floor/position.');
       } catch (e) { fail(e); }
     };
-    document.querySelector('#flipSpz').onclick = () => { if (activeSpz) { activeSpz.rotation.x = Math.abs(activeSpz.rotation.x) > 1 ? 0 : Math.PI; activeSpz.updateMatrixWorld(true); } };
+
+    document.querySelector('#flipSpz').onclick = () => {
+      spzTransform.flipped = !spzTransform.flipped;
+      applySpzAndBoardTransform();
+      snapSpzFloorToZero();
+    };
+    document.querySelector('#snapSpzFloorBtn').onclick = snapSpzFloorToZero;
 
     const gltfLoader = new GLTFLoader();
     let activeExtraGlb = null;
