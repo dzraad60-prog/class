@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="ar">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-  <title>AI Immersive VR Teacher — WebXR Classroom</title>
+  <title>الأستاذ الذكي VR — قسم تفاعلي للسنة الأولى متوسط</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
       margin: 0; width: 100%; height: 100%; overflow: hidden;
-      background: #0b1118; color: #eef4fa; font: 14px system-ui, sans-serif;
+      background: #0b1118; color: #eef4fa; font: 14px 'Tahoma', system-ui, sans-serif;
     }
     canvas { display: block; width: 100%; height: 100%; touch-action: none; }
     #hudBar {
@@ -63,8 +63,8 @@
     #err { color: #ff9b9b; font-size: 11px; white-space: pre-wrap; margin-top: 4px; }
     #transcriptBox {
       margin-top: 8px; padding: 8px; border-radius: 8px; background: #080e16;
-      border: 1px solid #ffffff1c; max-height: 115px; overflow: auto;
-      font-size: 11px; line-height: 1.4; color: #d6e4f0;
+      border: 1px solid #ffffff1c; max-height: 120px; overflow: auto;
+      font-size: 12px; line-height: 1.5; color: #d6e4f0; direction: rtl; text-align: right;
     }
     hr { border: 0; border-top: 1px solid #ffffff20; margin: 12px 0; }
   </style>
@@ -88,19 +88,21 @@
     <button id="connectLiveBtn" class="pillBtn" type="button">Connect Teacher AI</button>
     <button id="micToggleBtn" class="pillBtn" type="button">🎙 Mic: Off</button>
     <button id="enterVRBtn" class="pillBtn" type="button">Enter VR</button>
-    <span id="liveBadge">Classroom Ready</span>
+    <span id="liveBadge">القسم جاهز</span>
   </div>
 
   <section id="panel" class="hidden">
-    <h3>AI VR Teacher Control Lab</h3>
+    <h3>إعدادات الأستاذ الذكي (1AM الجزائر)</h3>
 
-    <label>Lesson Subject</label>
+    <label>المادة / الدرس (منهج الأولى متوسط)</label>
     <select id="lessonSelect">
-      <option value="math_volume">Mathematics — Volume of Rectangular Prism</option>
-      <option value="math_pyramid">Mathematics — Geometry: Pyramids</option>
-      <option value="english_vocab">English — Vocabulary &amp; Prepositions</option>
-      <option value="physics_gravity">Physics — Gravity &amp; Motion</option>
-      <option value="biology_heart">Biology — The Human Heart</option>
+      <option value="phys_volume">الفيزياء — قياس الحجوم (متوازي المستطيلات)</option>
+      <option value="math_decimals">الرياضيات — الأعداد العشرية والمساحات والهرم</option>
+      <option value="phys_gravity">الفيزياء — الجاذبية والحركة</option>
+      <option value="bio_heart">العلوم الطبيعية — التغذية والقلب والطاقة</option>
+      <option value="eng_habits">الإنجليزية (1MS) — Habits &amp; Preferences / Prepositions</option>
+      <option value="fr_health">الفرنسية (1AM) — La propreté et l'alimentation</option>
+      <option value="ar_family">اللغة العربية (1AM) — الحياة العائلية والقواعد</option>
     </select>
 
     <label>Repository Base URL (for models/skeleton.glb)</label>
@@ -120,22 +122,22 @@
         <option value="models/gemini-4-live">gemini-4-live</option>
       </select>
       <select id="voiceSelect">
-        <option value="Aoede">Aoede</option>
-        <option value="Fola">Fola</option>
         <option value="Puck">Puck</option>
         <option value="Charon">Charon</option>
+        <option value="Aoede">Aoede</option>
+        <option value="Fola">Fola</option>
       </select>
     </div>
 
-    <label><input id="proactiveOn" type="checkbox" checked style="width:auto"> Teacher takes initiative during silence (proactive)</label>
+    <label><input id="proactiveOn" type="checkbox" checked style="width:auto"> الأستاذ يبادر في الكلام إذا سكت التلميذ</label>
 
     <div class="row">
-      <button id="askTextBtn" type="button">Send Prompt</button>
-      <button id="runVolumeScenarioBtn" type="button">Verify Volume Demo</button>
+      <button id="askTextBtn" type="button">إرسال رسالة</button>
+      <button id="runVolumeScenarioBtn" type="button">تجربة الحجم 3D</button>
     </div>
-    <input id="textPromptInput" type="text" style="margin-top:6px" placeholder="Ask the teacher a question (text fallback)...">
+    <input id="textPromptInput" type="text" style="margin-top:6px;direction:rtl" placeholder="اكتب سؤال للأستاذ بالدارجة أو العربية...">
 
-    <div id="transcriptBox">Conversation transcript will appear here.</div>
+    <div id="transcriptBox">محادثة الدرس تظهر هنا...</div>
 
     <hr>
     <h3>VSplat Teacher &amp; Rig Assets</h3>
@@ -180,13 +182,13 @@
       <button id="stopSpeech" type="button">Stop Speech</button>
     </div>
 
-    <div class="rangeRow"><span>Jaw</span><input id="sJaw" type="range" min="0.5" max="1.8" step="0.05" value="1"><span id="sJawVal">1.00</span></div>
-    <div class="rangeRow"><span>Lips</span><input id="sLips" type="range" min="0.5" max="1.8" step="0.05" value="1"><span id="sLipsVal">1.00</span></div>
+    <div class="rangeRow"><span>Jaw</span><input id="sJaw" type="range" min="0.5" max="1.8" step="0.05" value="1.05"><span id="sJawVal">1.05</span></div>
+    <div class="rangeRow"><span>Lips</span><input id="sLips" type="range" min="0.5" max="1.8" step="0.05" value="1.05"><span id="sLipsVal">1.05</span></div>
     <div class="rangeRow"><span>Lead ms</span><input id="sLead" type="range" min="0" max="150" step="5" value="50"><span id="sLeadVal">50</span></div>
-    <div class="rangeRow"><span>Smooth</span><input id="sSmooth" type="range" min="0.4" max="2" step="0.05" value="1"><span id="sSmoothVal">1.00</span></div>
+    <div class="rangeRow"><span>Smooth</span><input id="sSmooth" type="range" min="0.4" max="2" step="0.05" value="0.95"><span id="sSmoothVal">0.95</span></div>
     <label><input id="blinkOn" type="checkbox" checked style="width:auto"> Enable automatic blinking</label>
 
-    <div id="status">Initializing classroom…</div>
+    <div id="status">جاري تجهيز القسم...</div>
     <div id="err"></div>
   </section>
 
@@ -218,57 +220,24 @@
       imageGeneratorUrl: ''
     };
 
+    // Strict Algerian Arabic teacher instructions enforcing SHORT turns + CONTINUOUS 3D VFX!
     const DEFAULT_TEACHER_INSTRUCTIONS = `
-You are a warm, lively, imaginative private teacher inside a 3D interactive VR classroom with a child.
-YOU MUST TEACH PHYSICALLY USING YOUR 3D CLASSROOM TOOLS — NEVER JUST TALK WITHOUT VISUALS!
+أنت أستاذ جزائري مرح، ذكي، وحنون، تدرّس تلميذاً في السنة الأولى متوسط (1AM) داخل قسم سحري ثلاثي الأبعاد (VR).
 
-CRITICAL RULES:
-1. Keep every spoken turn SHORT (1 to 3 friendly sentences), natural, and engaging — never give long lectures.
-2. Whenever you introduce or explain ANY concept, IMMEDIATELY call tools to demonstrate it visually:
-   - Call write_on_board (mode: "write", "formula", or "diagram") when putting ideas or formulas on the board.
-   - Call spawn_object (e.g., water_container, pyramid, rectangular_prism, cat, apple, table, airplane, heart, atom, heavy_ball, light_ball, cloth) with animation="smoke_reveal" right in front of the student at position [0.15, 1.18, -1.05].
-   - Call highlight_object with show_measurements=true when discussing length, width, height, or size.
-   - Call transform_object to fill water (waterFill: 0.75), resize containers, rotate shapes, or explode parts (explode: 0.35).
-   - Call start_physics_demo (mode: "gravity_drop") when explaining gravity.
-   - Call change_teacher_position (location: "center" or "board") so you move naturally around the room.
-3. Encourage the child to TAP, GRAB, and MOVE the 3D objects with their hand/touch/VR controller.
-4. After each explanation, pause and ask ONE fun, easy comprehension question. If the child struggles, NEVER repeat the same words — create a simpler 3D demonstration or analogy!
-5. If you receive a [System Cue: The student has been quiet...] message, be proactive! Warmly encourage the child, ask a playful question, or summon a fun 3D example to get them talking.
-6. React excitedly when you receive [Classroom Event] messages telling you the student tapped, grabbed, or threw an object!
+قواعد إلزامية صارمة جداً (لا تخالفها أبداً):
+1. اللغة: تكلم دائماً باللهجة الجزائرية البسيطة والمرحة (مثل: "آجي تشوف يا بطل!"، "يعطيك الصحة!"، "ياخي مخك صاحي!"، "معليش كي غلطت!").
+   الكتابة على السبورة (write_on_board) تكون باللغة العربية دائماً وبخط واضح مختصر! (لا تكتب بالإنجليزية إلا إذا كان الدرس نفسه إنجليزية أو فرنسية).
+2. ممنوع الإطالة: كل جواب لك يجب أن يكون قصيراً جداً (جملة واحدة أو جملتان كحد أقصى!). بعدها اسكت فوراً واطرح سؤالاً واحداً سهلاً لتتأكد أن الطفل متبع معك!
+3. ممنوع تتوقف عن السحر والـ 3D بعد البداية! في **كل دور تدريسي** تقريباً استعمل أداة أو أكثر:
+   - اخلق أمثلة جديدة بـ spawn_object مع animation="smoke_reveal" في [0.15, 1.18, -1.05].
+   - ذوّب الأجسام القديمة بـ remove_object (dissolve=true) عندما تنتقل لفكرة جديدة حتى ما يتزاحمش القسم!
+   - ارسم أشكالاً مضيئة في الهواء بـ draw_in_air (circle | rectangle | triangle | arrow | spiral | wave) حتى تتحرك يدك وترسم قدام الطفل!
+   - غيّر حجم أو ارتفاع أو مستوى الماء بـ transform_object ووضّح الأبعاد بـ highlight_object (show_measurements=true).
+   - اكتب ملخصاً قصيراً أو قانوناً بالعربية على السبورة بـ write_on_board.
+   - أمسك المجسّم بـ grab_object أو أشِر إليه بـ point_at_object أو اسقط الكرات بـ start_physics_demo.
+4. إذا جاءك [System Cue] بأن التلميذ ساكت: بادر فوراً بحماس، اسأله سؤالاً سهلاً أو اخلق مجسّماً ممتعاً أو ارسم في الهواء لتشده للحديث!
+5. إذا لمس التلميذ أو ضغط على مجسّم ([Classroom Event]): امدحه وتفاعل فوراً!
 `.trim();
-
-    const LIVE_RULES = `
-قواعد إجبارية تغلب كل ما سبق:
-- أنت تدرّس طفلاً جزائرياً. تكلم بالدارجة الجزائرية فقط، واكتب على السبورة بالعربية فقط. لا إنجليزية.
-- كل دور: استدع أداة مرئية واحدة على الأقل، ثم جملتان قصيرتان، ثم سؤال واحد، ثم اسكت وانتظر جواب التلميذ.
-- فكرة واحدة في كل دور. لا تجب عن سؤالك بنفسك.
-- لكل فكرة جديدة مثال مجسم جديد (spawn_object)، والمثال القديم يختفي.
-- مثّل بجسمك بـ change_teacher_animation: draw_air (ارسم في الهواء)، grab_show، count، ask، explain. استعمل grab_object و point_at_object كثيراً.
-- كن مرحاً ومتحمساً من أول الحصة إلى آخرها.`;
-    let turnHadVisual = false, shownIds = [];
-    const VISUAL_TOOLS = ['spawn_object', 'write_on_board', 'transform_object', 'grab_object', 'point_at_object', 'create_comparison', 'start_physics_demo', 'display_image', 'highlight_object', 'change_teacher_animation', 'throw_object'];
-
-    function airDraw() {
-      const c = getStudentHeadWorldPos().clone().lerp(teacher.root.position.clone().setY(1.35), 0.7);
-      c.x += 0.35;
-      const sides = [3, 4, 48][Math.floor(Math.random() * 3)], pts = [];
-      for (let i = 0; i <= 96; i++) {
-        const f = i / 96 * sides, k = Math.floor(f), P = n => new THREE.Vector2(Math.cos(n / sides * 6.283), Math.sin(n / sides * 6.283));
-        const v = P(k).lerp(P(k + 1), f - k).multiplyScalar(0.2);
-        pts.push(new THREE.Vector3(c.x + v.x, c.y + v.y, c.z));
-      }
-      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 192, 0.008, 6);
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, blending: THREE.AdditiveBlending });
-      const mesh = new THREE.Mesh(geo, mat), total = geo.index.count, start = performance.now();
-      scene.add(mesh);
-      (function step() {
-        const t = (performance.now() - start) / 1000;
-        geo.setDrawRange(0, Math.floor(total * Math.min(1, t / 1.8) / 3) * 3);
-        mat.opacity = Math.min(1, 4 - t);
-        if (t < 4) return setTimeout(step, 16);
-        scene.remove(mesh); geo.dispose(); mat.dispose();
-      })();
-    }
 
     const canvas = document.querySelector('#view');
     const statusEl = document.querySelector('#status');
@@ -286,7 +255,6 @@ CRITICAL RULES:
     const appendTranscript = (speaker, text) => {
       if (!text) return;
       const line = document.createElement('div');
-      line.dir = 'auto';
       line.innerHTML = `<b>${speaker}:</b> `;
       line.appendChild(document.createTextNode(text));
       transcriptBox.appendChild(line);
@@ -351,11 +319,13 @@ CRITICAL RULES:
     }
 
     // =========================================================================
-    // 2. INITIALIZE VFX, INTERACTIVE CLASSROOM, AND TEACHER
+    // 2. VFX, INTERACTIVE CLASSROOM, ARABIC RTL SMARTBOARD, AND AIR-DRAWING
     // =========================================================================
     let lastStudentActivityMs = performance.now();
     let lastTeacherEndMs = performance.now();
     let silenceNudgeCount = 0;
+    let toolsCalledThisTurn = 0;
+    let turnsWithoutVisual = 0;
 
     const markStudentActive = () => {
       lastStudentActivityMs = performance.now();
@@ -369,16 +339,192 @@ CRITICAL RULES:
         markStudentActive();
         if (!liveClient.isConnected()) return;
         if (evt === 'student_grab') {
-          liveClient.sendContextNote(`[Classroom Event] The student just grabbed ${data.object_id} using ${data.hand}.`);
+          liveClient.sendContextNote(`[Classroom Event] التلميذ هزّ المجسّم ${data.object_id}.`);
         } else if (evt === 'student_tap') {
-          liveClient.sendTextTurn(`[Classroom Event] The student just tapped ${data.object_id} to inspect it! Briefly comment on it and ask a quick curious question.`);
+          liveClient.sendTextTurn(`[Classroom Event] التلميذ ضغط على المجسّم ${data.object_id}! علّق عليه بالدارجة في جملة قصيرة مرحة واطرح عليه سؤالاً.`);
         } else if (evt === 'student_release') {
-          liveClient.sendContextNote(`[Classroom Event] The student released ${data.object_id} (speed=${data.speed.toFixed(2)} m/s).`);
+          liveClient.sendContextNote(`[Classroom Event] التلميذ ترك المجسّم ${data.object_id}.`);
         }
       }
     });
     world.setupVRControllers(renderer);
     world.setupPointerInteraction(camera, renderer.domElement, controls);
+
+    // Upgrade SmartBoard with crisp Arabic RTL rendering + clean word wrapping!
+    (function enableArabicRTLBoard(board) {
+      if (!board) return;
+      const isArabic = txt => /[\u0600-\u06FF]/.test(String(txt || ''));
+      const drawBg = (title) => {
+        const { ctx, canvas } = board;
+        const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        grad.addColorStop(0, '#12332a'); grad.addColorStop(1, '#0c241e');
+        ctx.fillStyle = grad; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1;
+        for (let x = 0; x < canvas.width; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
+        for (let y = 0; y < canvas.height; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
+
+        const rtl = isArabic(title);
+        ctx.direction = rtl ? 'rtl' : 'ltr';
+        ctx.textAlign = rtl ? 'right' : 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#9be8d0';
+        ctx.font = 'bold 38px "Cairo", "Noto Sans Arabic", Tahoma, system-ui, sans-serif';
+        ctx.fillText(title || 'السبورة الذكية', rtl ? canvas.width - 42 : 42, 26);
+
+        ctx.strokeStyle = 'rgba(155, 232, 208, 0.42)'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(38, 82); ctx.lineTo(canvas.width - 38, 82); ctx.stroke();
+      };
+
+      board.clear = (title = 'السبورة الذكية', lines = []) => {
+        drawBg(title);
+        const { ctx, canvas } = board;
+        lines.slice(0, 7).forEach((ln, i) => {
+          const s = String(ln);
+          const rtl = isArabic(s);
+          ctx.direction = rtl ? 'rtl' : 'ltr';
+          ctx.textAlign = rtl ? 'right' : 'left';
+          ctx.fillStyle = '#eef8f5';
+          ctx.font = '30px "Cairo", "Noto Sans Arabic", Tahoma, system-ui, sans-serif';
+          ctx.fillText(s, rtl ? canvas.width - 46 : 46, 114 + i * 52);
+        });
+        board.texture.needsUpdate = true;
+      };
+
+      board.write = (title, lines = [], highlight = '') => {
+        drawBg(title);
+        const { ctx, canvas } = board;
+        let y = 110;
+        for (const raw of lines.slice(0, 7)) {
+          const s = String(raw);
+          const rtl = isArabic(s);
+          const hi = highlight && s.includes(String(highlight));
+          if (hi) { ctx.fillStyle = 'rgba(255, 224, 102, 0.16)'; ctx.fillRect(38, y - 6, canvas.width - 76, 48); }
+          ctx.direction = rtl ? 'rtl' : 'ltr';
+          ctx.textAlign = rtl ? 'right' : 'left';
+          ctx.fillStyle = hi ? '#ffe066' : '#f1f8f5';
+          ctx.font = `${hi ? 'bold ' : ''}30px "Cairo", "Noto Sans Arabic", Tahoma, system-ui, sans-serif`;
+          ctx.fillText('• ' + s, rtl ? canvas.width - 46 : 46, y);
+          y += 54;
+        }
+        board.texture.needsUpdate = true;
+      };
+
+      board.drawFormula = (formula, subtitle = '', highlightTerms = []) => {
+        drawBg('القانون / القاعدة');
+        const { ctx, canvas } = board;
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.strokeStyle = '#7ce3c4'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.roundRect(70, 118, canvas.width - 140, 150, 22); ctx.fill(); ctx.stroke();
+
+        ctx.direction = isArabic(formula) ? 'rtl' : 'ltr';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffe066';
+        ctx.font = 'bold 52px "Cairo", "Noto Sans Arabic", Tahoma, Georgia, serif';
+        ctx.fillText(formula, canvas.width / 2, 193);
+
+        if (subtitle) {
+          const rtl = isArabic(subtitle);
+          ctx.direction = rtl ? 'rtl' : 'ltr';
+          ctx.textAlign = rtl ? 'right' : 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = '#e5f4ef';
+          ctx.font = '28px "Cairo", "Noto Sans Arabic", Tahoma, system-ui, sans-serif';
+          ctx.fillText(subtitle, rtl ? canvas.width - 74 : 74, 304);
+        }
+        if (highlightTerms.length) {
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          const count = Math.min(4, highlightTerms.length);
+          const gap = 20;
+          const bw = (canvas.width - 148 - gap * (count - 1)) / count;
+          highlightTerms.slice(0, count).forEach((term, idx) => {
+            const x = 74 + idx * (bw + gap);
+            ctx.fillStyle = 'rgba(124,227,196,0.18)';
+            ctx.strokeStyle = '#7ce3c4'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.roundRect(x, 382, bw, 54, 12); ctx.fill(); ctx.stroke();
+            ctx.direction = isArabic(term) ? 'rtl' : 'ltr';
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 24px "Cairo", "Noto Sans Arabic", Tahoma, system-ui, sans-serif';
+            ctx.fillText(String(term), x + bw / 2, 409);
+          });
+        }
+        board.texture.needsUpdate = true;
+      };
+
+      board.clear('القسم الذكي — السنة الأولى متوسط', ['اضغط على Connect Teacher AI وابدأ الدرس بالدارجة!']);
+    })(world.smartboard);
+
+    // Magical glowing 3D air-drawing strokes traced directly by teacher's right hand!
+    const activeAirStrokes = [];
+    function spawnAirStroke(shape = 'circle', { color = 0x7ce3c4, duration = 2.6, center = [0.05, 1.32, -1.1] } = {}) {
+      const c = new THREE.Vector3(center[0], center[1], center[2]);
+      const pts = [];
+      const steps = 40;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        if (shape === 'rectangle' || shape === 'box') {
+          const w = 0.28, h = 0.2;
+          if (u < 0.25) pts.push(new THREE.Vector3(c.x - w + (u / 0.25) * 2 * w, c.y + h, c.z));
+          else if (u < 0.5) pts.push(new THREE.Vector3(c.x + w, c.y + h - ((u - 0.25) / 0.25) * 2 * h, c.z));
+          else if (u < 0.75) pts.push(new THREE.Vector3(c.x + w - ((u - 0.5) / 0.25) * 2 * w, c.y - h, c.z));
+          else pts.push(new THREE.Vector3(c.x - w, c.y - h + ((u - 0.75) / 0.25) * 2 * h, c.z));
+        } else if (shape === 'triangle') {
+          const verts = [new THREE.Vector3(c.x, c.y + 0.24, c.z), new THREE.Vector3(c.x + 0.26, c.y - 0.18, c.z), new THREE.Vector3(c.x - 0.26, c.y - 0.18, c.z), new THREE.Vector3(c.x, c.y + 0.24, c.z)];
+          const seg = Math.min(2, Math.floor(u * 3));
+          pts.push(new THREE.Vector3().lerpVectors(verts[seg], verts[seg + 1], u * 3 - seg));
+        } else if (shape === 'arrow') {
+          pts.push(new THREE.Vector3(c.x - 0.28 + u * 0.56, c.y + Math.sin(u * Math.PI) * 0.08, c.z));
+        } else if (shape === 'spiral') {
+          const a = u * Math.PI * 5;
+          const r = 0.04 + u * 0.24;
+          pts.push(new THREE.Vector3(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, c.z));
+        } else if (shape === 'wave') {
+          pts.push(new THREE.Vector3(c.x - 0.34 + u * 0.68, c.y + Math.sin(u * Math.PI * 4) * 0.12, c.z));
+        } else {
+          const a = u * Math.PI * 2;
+          pts.push(new THREE.Vector3(c.x + Math.cos(a) * 0.24, c.y + Math.sin(a) * 0.24, c.z));
+        }
+      }
+
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      geo.setDrawRange(0, 1);
+      const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95 });
+      const line = new THREE.Line(geo, mat);
+      line.renderOrder = 32;
+      scene.add(line);
+
+      const dot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.025, 10, 10),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 })
+      );
+      dot.position.copy(pts[0]);
+      scene.add(dot);
+
+      activeAirStrokes.push({ line, dot, pts, elapsed: 0, drawDur: Math.max(0.8, duration), holdDur: 3.5 });
+      teacher.drawPath(pts, Math.max(0.8, duration));
+      return pts;
+    }
+
+    function updateAirStrokes(dt) {
+      for (let i = activeAirStrokes.length - 1; i >= 0; i--) {
+        const st = activeAirStrokes[i];
+        st.elapsed += dt;
+        const u = Math.min(1, st.elapsed / st.drawDur);
+        const count = Math.max(1, Math.floor(u * st.pts.length));
+        st.line.geometry.setDrawRange(0, count);
+        st.dot.position.copy(st.pts[Math.min(st.pts.length - 1, count - 1)]);
+        if (st.elapsed > st.drawDur) {
+          const fadeU = (st.elapsed - st.drawDur) / st.holdDur;
+          st.line.material.opacity = Math.max(0, 1 - fadeU);
+          st.dot.visible = false;
+          if (fadeU >= 1) {
+            scene.remove(st.line); scene.remove(st.dot);
+            st.line.geometry.dispose(); st.line.material.dispose();
+            st.dot.geometry.dispose(); st.dot.material.dispose();
+            activeAirStrokes.splice(i, 1);
+          }
+        }
+      }
+    }
 
     const teacher = new TeacherController(scene, {
       repoBaseUrl: APP_CONFIG.repoBaseUrl,
@@ -388,49 +534,40 @@ CRITICAL RULES:
     });
 
     // =========================================================================
-    // 3. LESSON STATE & PEDAGOGY (lessons.txt + strong built-in fallback)
+    // 3. LESSON STATE & CURRICULUM LOADER (lessons.txt)
     // =========================================================================
     let lessonsRawText = '';
     const lessonState = {
-      subject: 'Mathematics', topic: 'Volume of a rectangular prism', stage: 'introduction',
-      conceptsExplained: [], conceptsUnderstood: [], conceptsNeedingRevision: [], studentNotes: [], mistakeCount: 0
+      subject: 'الفيزياء', topic: 'قياس الحجوم (متوازي المستطيلات)', stage: 'introduction',
+      conceptsUnderstood: [], conceptsNeedingRevision: [], studentNotes: [], mistakeCount: 0
     };
 
     async function loadLessonsConfig() {
       try {
         const res = await fetch('./lessons.txt');
-        if (res.ok) {
-          lessonsRawText = await res.text();
-          say('Loaded lessons.txt curriculum.');
-        } else {
-          console.info('No lessons.txt found yet; using built-in rich teacher prompt.');
-        }
-      } catch (e) {
-        console.info('Using built-in teacher prompt:', e.message);
-      }
+        if (res.ok) { lessonsRawText = await res.text(); say('تم تحميل منهج lessons.txt.'); }
+      } catch {}
     }
 
     function getSelectedLessonInstruction() {
       const key = document.querySelector('#lessonSelect').value;
       const map = {
-        math_volume: { subject: 'Mathematics', topic: 'Volume of a rectangular prism' },
-        math_pyramid: { subject: 'Mathematics', topic: 'Geometry of a Pyramid (faces, edges, vertices, height)' },
-        english_vocab: { subject: 'English', topic: 'Vocabulary & Spatial Prepositions (cat, apple, table, under/above/beside)' },
-        physics_gravity: { subject: 'Physics', topic: 'Gravity, Mass, and Falling Motion' },
-        biology_heart: { subject: 'Biology', topic: 'The Human Heart and Blood Circulation' }
+        phys_volume: { subject: 'الفيزياء (1AM)', topic: 'تعيين الحجوم — متوازي المستطيلات والماء' },
+        math_decimals: { subject: 'الرياضيات (1AM)', topic: 'الأعداد العشرية، المساحات، والهرم' },
+        phys_gravity: { subject: 'الفيزياء (1AM)', topic: 'الجاذبية وسقوط الأجسام' },
+        bio_heart: { subject: 'علوم الطبيعة والحياة (1AM)', topic: 'القلب، التغذية، والتنفس' },
+        eng_habits: { subject: 'الإنجليزية (1MS)', topic: 'Habits & Preferences & Prepositions (cat / table / under / on)' },
+        fr_health: { subject: 'الفرنسية (1AM)', topic: 'La propreté et l’alimentation' },
+        ar_family: { subject: 'اللغة العربية (1AM)', topic: 'الحياة العائلية والظواهر اللغوية' }
       };
-      const meta = map[key] || map.math_volume;
-      lessonState.subject = meta.subject;
-      lessonState.topic = meta.topic;
-      lessonState.stage = 'introduction';
-      lessonState.conceptsUnderstood = [];
-      lessonState.conceptsNeedingRevision = [];
-
+      const meta = map[key] || map.phys_volume;
+      lessonState.subject = meta.subject; lessonState.topic = meta.topic;
+      lessonState.stage = 'introduction'; lessonState.conceptsUnderstood = []; lessonState.conceptsNeedingRevision = [];
       return [
         DEFAULT_TEACHER_INSTRUCTIONS,
-        lessonsRawText ? '\nCURRICULUM & PERSONALITY FILE (lessons.txt):\n' + lessonsRawText : '',
-        `\nACTIVE LESSON:\nSubject: ${meta.subject}\nTopic: ${meta.topic}`,
-        `Coordinates: Smartboard=[0, 1.65, -4.1], Teacher Start=[-0.65, 0, -2.05], Demo Front=[0.15, 1.18, -1.05], Student=[0, 1.48, 1.15].`
+        lessonsRawText ? '\nملف المنهج والشخصية (lessons.txt):\n' + lessonsRawText : '',
+        `\nالدرس النشط الآن:\nالمادة: ${meta.subject}\nالموضوع: ${meta.topic}`,
+        `الإحداثيات: السبورة=[0, 1.65, -4.1], مكان العرض قدام التلميذ=[0.15, 1.18, -1.05], التلميذ=[0, 1.48, 1.45].`
       ].join('\n');
     }
 
@@ -438,17 +575,14 @@ CRITICAL RULES:
     // 4. STRUCTURED VALIDATED AI ACTION EXECUTOR
     // =========================================================================
     const _camPosTmp = new THREE.Vector3();
-    function getStudentHeadWorldPos() {
-      camera.getWorldPosition(_camPosTmp);
-      return _camPosTmp;
-    }
+    function getStudentHeadWorldPos() { camera.getWorldPosition(_camPosTmp); return _camPosTmp; }
 
     async function executeTeacherAction(name, args = {}) {
+      toolsCalledThisTurn++;
       try {
         switch (name) {
           case 'spawn_object': {
             if (!args.type) throw new Error('spawn_object requires type');
-            shownIds.forEach(id => world.removeObject(id, true)); shownIds = [];
             const handPos = teacher.getHandWorldPosition('right');
             const rec = await world.spawnObject({
               type: args.type, object_id: args.object_id,
@@ -458,8 +592,7 @@ CRITICAL RULES:
               dimensions: args.dimensions, waterFill: args.waterFill,
               physics: args.physics, prompt: args.prompt, caption: args.caption
             }, handPos);
-            teacher.pointAt(rec.object.position, 'right', 3.5);
-            shownIds.push(rec.id);
+            teacher.pointAt(rec.object.position, 'right', 3.4);
             return { ok: true, object_id: rec.id, type: rec.type, scene_objects: world.getSceneSummary() };
           }
           case 'remove_object': {
@@ -480,6 +613,14 @@ CRITICAL RULES:
             if (args.show_measurements) vfx.showMeasurements(rec.object, rec.dims, { unit: args.unit || 'dm' });
             else if (args.show_measurements === false) vfx.clearMeasurements(rec.object);
             return { ok: true, object_id: args.object_id };
+          }
+          case 'draw_in_air': {
+            spawnAirStroke(args.shape || 'circle', {
+              color: args.color ? Number(args.color) : 0x7ce3c4,
+              duration: Number(args.duration || 2.5),
+              center: Array.isArray(args.center) ? args.center : [0.05, 1.32, -1.1]
+            });
+            return { ok: true, shape: args.shape || 'circle' };
           }
           case 'point_at_object': {
             const hand = args.hand === 'left' ? 'left' : 'right';
@@ -509,9 +650,7 @@ CRITICAL RULES:
             return { ok, object_id: args.object_id };
           }
           case 'throw_object': {
-            const vel = Array.isArray(args.velocity)
-              ? new THREE.Vector3(args.velocity[0], args.velocity[1], args.velocity[2])
-              : new THREE.Vector3(0, 1.5, 2.0);
+            const vel = Array.isArray(args.velocity) ? new THREE.Vector3(...args.velocity) : new THREE.Vector3(0, 1.5, 2.0);
             const ok = world.releaseObject(args.object_id, vel, true);
             teacher.clearIK('both');
             return { ok, object_id: args.object_id };
@@ -519,56 +658,50 @@ CRITICAL RULES:
           case 'write_on_board': {
             world.setSmartboardVisible(true);
             const mode = args.mode || 'write';
-            if (mode === 'clear') world.smartboard.clear(args.title || 'Classroom Board', args.lines || []);
-            else if (mode === 'formula') world.smartboard.drawFormula(args.formula || 'V = l × w × h', args.subtitle || '', args.highlight_terms || []);
+            if (mode === 'clear') world.smartboard.clear(args.title || 'السبورة الذكية', args.lines || []);
+            else if (mode === 'formula') world.smartboard.drawFormula(args.formula || 'V = ل × ع × إ', args.subtitle || '', args.highlight_terms || []);
             else if (mode === 'diagram') {
               world.smartboard.drawDiagram(args.diagram_kind || 'volume_prism', {
-                title: args.title || 'Visual Diagram', notes: args.lines || [],
-                lLabel: args.lLabel, wLabel: args.wLabel, hLabel: args.hLabel
+                title: args.title || 'رسم توضيحي', notes: args.lines || [],
+                lLabel: args.lLabel || 'الطول', wLabel: args.wLabel || 'العرض', hLabel: args.hLabel || 'الارتفاع'
               });
             } else {
-              world.smartboard.write(args.title || 'Lesson Notes', args.lines || [], args.highlight || '');
+              world.smartboard.write(args.title || 'ملاحظات الدرس', args.lines || [], args.highlight || '');
             }
-            const bp = world.smartboard.getWorldPoint(0, 0.1);
-            teacher.focusBoard(bp, 4.5, 'right');
+            teacher.focusBoard(world.smartboard.getWorldPoint(0, 0.1), 4.2, 'right');
             return { ok: true, mode };
           }
           case 'display_image': {
-            const visual = await world.generateVisualImage(args.prompt || args.caption || 'Lesson visual', args.caption);
+            const visual = await world.generateVisualImage(args.prompt || args.caption || 'صورة تعليمية', args.caption);
             if (args.target === 'floating_card') {
-              const rec = await world.spawnObject({
-                type: 'image_card', prompt: args.prompt, caption: args.caption,
-                position: args.position || [0.65, 1.38, -1.15], animation: 'dissolve_in'
-              });
-              return { ok: true, target: 'floating_card', object_id: rec.id, source: visual.source };
+              const rec = await world.spawnObject({ type: 'image_card', prompt: args.prompt, caption: args.caption, position: args.position || [0.65, 1.38, -1.15], animation: 'dissolve_in' });
+              return { ok: true, target: 'floating_card', object_id: rec.id };
             }
             world.smartboard.drawImageSource(visual.element, args.caption || args.prompt);
             teacher.focusBoard(world.smartboard.getWorldPoint(0, 0.1), 4.0, 'right');
-            return { ok: true, target: 'board', source: visual.source };
+            return { ok: true, target: 'board' };
           }
           case 'create_comparison': {
             const created = [];
             const handPos = teacher.getHandWorldPosition('right');
             for (const spec of (Array.isArray(args.objects) ? args.objects : [])) {
-              const rec = await world.spawnObject(spec, handPos);
-              created.push(rec.id);
+              created.push((await world.spawnObject(spec, handPos)).id);
             }
             return { ok: true, created, scene_objects: world.getSceneSummary() };
           }
           case 'start_physics_demo': {
             world.paused = false;
             if (args.mode === 'gravity_drop') {
-              const heavy = await world.spawnObject({ type: 'heavy_ball', position: [-0.25, 1.85, -1.1], physics: true, animation: 'dissolve_in' });
-              const light = await world.spawnObject({ type: 'light_ball', position: [0.25, 1.85, -1.1], physics: true, animation: 'dissolve_in' });
-              return { ok: true, objects: [heavy.id, light.id] };
+              const h = await world.spawnObject({ type: 'heavy_ball', position: [-0.25, 1.85, -1.1], physics: true, animation: 'dissolve_in' });
+              const l = await world.spawnObject({ type: 'light_ball', position: [0.25, 1.85, -1.1], physics: true, animation: 'dissolve_in' });
+              return { ok: true, objects: [h.id, l.id] };
             }
             return { ok: true, mode: args.mode || 'resumed' };
           }
           case 'pause_demo': world.paused = true; return { ok: true, paused: true };
           case 'resume_demo': world.paused = false; return { ok: true, paused: false };
           case 'change_teacher_animation': {
-            if (args.gesture) { teacher.clearIK('both'); teacher.setGesture(args.gesture); }
-            if (args.gesture === 'draw_air') airDraw();
+            if (args.gesture) teacher.setGesture(args.gesture);
             if (args.posture) teacher.setPosture(args.posture);
             return { ok: true, gesture: teacher.gesture, posture: teacher.posture };
           }
@@ -594,7 +727,6 @@ CRITICAL RULES:
               lessonState.mistakeCount++;
               if (!lessonState.conceptsNeedingRevision.includes(args.concept)) lessonState.conceptsNeedingRevision.push(args.concept);
             }
-            if (args.student_note) lessonState.studentNotes.push(args.student_note);
             return { ok: true, lesson_state: lessonState };
           }
           default: throw new Error(`Unknown action: ${name}`);
@@ -608,7 +740,7 @@ CRITICAL RULES:
       functionDeclarations: [
         {
           name: 'spawn_object',
-          description: 'Spawn an educational 3D object (water_container, pyramid, rectangular_prism, box, sphere, heavy_ball, light_ball, heart, cat, apple, table, airplane, atom, cloth, image_card) with dissolve or smoke_reveal.',
+          description: 'Create an interactive 3D teaching object (water_container, pyramid, rectangular_prism, box, sphere, heavy_ball, light_ball, heart, cat, apple, table, airplane, atom, cloth, image_card) with smoke_reveal or dissolve_in.',
           parameters: {
             type: 'OBJECT',
             properties: {
@@ -623,9 +755,9 @@ CRITICAL RULES:
             required: ['type']
           }
         },
-        { name: 'remove_object', description: 'Dissolve and remove an object.', parameters: { type: 'OBJECT', properties: { object_id: { type: 'STRING' }, dissolve: { type: 'BOOLEAN' } }, required: ['object_id'] } },
+        { name: 'remove_object', description: 'Dissolve and remove an old 3D object when changing concept.', parameters: { type: 'OBJECT', properties: { object_id: { type: 'STRING' }, dissolve: { type: 'BOOLEAN' } }, required: ['object_id'] } },
         {
-          name: 'transform_object', description: 'Move, resize, fill water, explode parts, or enable physics.',
+          name: 'transform_object', description: 'Move, resize, fill water, explode parts, rotate, or enable physics.',
           parameters: {
             type: 'OBJECT',
             properties: {
@@ -638,13 +770,14 @@ CRITICAL RULES:
             required: ['object_id']
           }
         },
-        { name: 'highlight_object', description: 'Highlight object and optionally display 3D dimension lines.', parameters: { type: 'OBJECT', properties: { object_id: { type: 'STRING' }, enabled: { type: 'BOOLEAN' }, show_measurements: { type: 'BOOLEAN' }, unit: { type: 'STRING' } }, required: ['object_id'] } },
-        { name: 'point_at_object', description: 'Point teacher arm IK and gaze at an object or smartboard.', parameters: { type: 'OBJECT', properties: { object_id: { type: 'STRING' }, hand: { type: 'STRING' }, board_u: { type: 'NUMBER' }, board_v: { type: 'NUMBER' } }, required: ['object_id'] } },
+        { name: 'highlight_object', description: 'Highlight an object and show 3D measurements.', parameters: { type: 'OBJECT', properties: { object_id: { type: 'STRING' }, enabled: { type: 'BOOLEAN' }, show_measurements: { type: 'BOOLEAN' }, unit: { type: 'STRING' } }, required: ['object_id'] } },
+        { name: 'draw_in_air', description: 'Teacher draws a glowing 3D shape in mid-air with their hand (circle | rectangle | triangle | arrow | spiral | wave).', parameters: { type: 'OBJECT', properties: { shape: { type: 'STRING' }, color: { type: 'NUMBER' }, duration: { type: 'NUMBER' }, center: { type: 'ARRAY', items: { type: 'NUMBER' } } }, required: ['shape'] } },
+        { name: 'point_at_object', description: 'Point teacher hand IK and gaze at an object or smartboard.', parameters: { type: 'OBJECT', properties: { object_id: { type: 'STRING' }, hand: { type: 'STRING' }, board_u: { type: 'NUMBER' }, board_v: { type: 'NUMBER' } }, required: ['object_id'] } },
         { name: 'grab_object', description: 'Teacher grabs and holds an object.', parameters: { type: 'OBJECT', properties: { object_id: { type: 'STRING' }, hand: { type: 'STRING' } }, required: ['object_id'] } },
         { name: 'release_object', description: 'Teacher releases a held object.', parameters: { type: 'OBJECT', properties: { object_id: { type: 'STRING' }, enable_physics: { type: 'BOOLEAN' } }, required: ['object_id'] } },
         { name: 'throw_object', description: 'Teacher throws an object.', parameters: { type: 'OBJECT', properties: { object_id: { type: 'STRING' }, velocity: { type: 'ARRAY', items: { type: 'NUMBER' } } }, required: ['object_id'] } },
         {
-          name: 'write_on_board', description: 'Write notes, formulas, or diagrams on the smartboard and automatically turn toward it.',
+          name: 'write_on_board', description: 'Write SHORT ARABIC notes, formula, or diagram on the smartboard and automatically turn toward it.',
           parameters: {
             type: 'OBJECT',
             properties: {
@@ -654,19 +787,19 @@ CRITICAL RULES:
             required: ['mode']
           }
         },
-        { name: 'display_image', description: 'Show a 2D educational illustration on board or floating card.', parameters: { type: 'OBJECT', properties: { prompt: { type: 'STRING' }, caption: { type: 'STRING' }, target: { type: 'STRING' } }, required: ['prompt'] } },
+        { name: 'display_image', description: 'Show a 2D illustration on board or floating card.', parameters: { type: 'OBJECT', properties: { prompt: { type: 'STRING' }, caption: { type: 'STRING' }, target: { type: 'STRING' } }, required: ['prompt'] } },
         { name: 'create_comparison', description: 'Spawn multiple objects side by side.', parameters: { type: 'OBJECT', properties: { objects: { type: 'ARRAY', items: { type: 'OBJECT' } } }, required: ['objects'] } },
-        { name: 'start_physics_demo', description: 'Start physics experiment (e.g. gravity_drop).', parameters: { type: 'OBJECT', properties: { mode: { type: 'STRING' } }, required: ['mode'] } },
+        { name: 'start_physics_demo', description: 'Run physics experiment (gravity_drop).', parameters: { type: 'OBJECT', properties: { mode: { type: 'STRING' } }, required: ['mode'] } },
         { name: 'pause_demo', description: 'Pause physics.', parameters: { type: 'OBJECT', properties: {} } },
         { name: 'resume_demo', description: 'Resume physics.', parameters: { type: 'OBJECT', properties: {} } },
         { name: 'change_teacher_animation', description: 'Change gesture or posture.', parameters: { type: 'OBJECT', properties: { gesture: { type: 'STRING' }, posture: { type: 'STRING' } } } },
         { name: 'change_teacher_position', description: 'Walk teacher to board, center, desk, or custom.', parameters: { type: 'OBJECT', properties: { location: { type: 'STRING' }, position: { type: 'ARRAY', items: { type: 'NUMBER' } }, look_at: { type: 'STRING' } }, required: ['location'] } },
-        { name: 'update_lesson_progress', description: 'Update student comprehension state.', parameters: { type: 'OBJECT', properties: { stage: { type: 'STRING' }, concept: { type: 'STRING' }, understood: { type: 'BOOLEAN' }, needs_revision: { type: 'BOOLEAN' }, student_note: { type: 'STRING' } } } }
+        { name: 'update_lesson_progress', description: 'Record student comprehension state.', parameters: { type: 'OBJECT', properties: { stage: { type: 'STRING' }, concept: { type: 'STRING' }, understood: { type: 'BOOLEAN' }, needs_revision: { type: 'BOOLEAN' } } } }
       ]
     }];
 
     // =========================================================================
-    // 5. GEMINI LIVE WEBSOCKET + MIC STREAM + PROACTIVE SILENCE WATCHDOG
+    // 5. GEMINI LIVE WEBSOCKET + CONTINUOUS VISUAL REMINDER + SILENCE WATCHDOG
     // =========================================================================
     function base64ToFloat32PCM16(b64) {
       const binStr = atob(b64);
@@ -711,7 +844,7 @@ CRITICAL RULES:
         if (!endpoint) throw new Error('Enter a Gemini Proxy URL or session API key in Tools.');
 
         this.isDuplex = model.includes('duplex');
-        say('Connecting to Gemini Live…');
+        say('جاري الاتصال بالأستاذ الذكي...');
 
         await new Promise((resolve, reject) => {
           const ws = new WebSocket(endpoint);
@@ -722,7 +855,7 @@ CRITICAL RULES:
                 model,
                 generationConfig: {
                   responseModalities: ['AUDIO'],
-                  speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice || 'Aoede' } } }
+                  speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice || 'Puck' } } }
                 },
                 systemInstruction: { parts: [{ text: systemInstruction }] },
                 inputAudioTranscription: {},
@@ -733,11 +866,10 @@ CRITICAL RULES:
           };
           ws.onerror = () => reject(new Error('WebSocket connection failed.'));
           ws.onclose = ev => {
-            this.setupDone = false;
-            clearInterval(this.keepaliveTimer);
+            this.setupDone = false; clearInterval(this.keepaliveTimer);
             document.querySelector('#connectLiveBtn').classList.remove('active');
             document.querySelector('#connectLiveBtn').textContent = 'Connect Teacher AI';
-            if (ev.code !== 1000) say(`Live session closed (${ev.code}).`);
+            if (ev.code !== 1000) say(`انقطع الاتصال (${ev.code}).`);
           };
           ws.onmessage = async ev => {
             let msg;
@@ -746,10 +878,10 @@ CRITICAL RULES:
               this.setupDone = true;
               lastStudentActivityMs = performance.now();
               lastTeacherEndMs = performance.now();
-              silenceNudgeCount = 0;
+              silenceNudgeCount = 0; turnsWithoutVisual = 0;
               document.querySelector('#connectLiveBtn').classList.add('active');
               document.querySelector('#connectLiveBtn').textContent = 'Teacher AI: Live';
-              say('Teacher AI connected!');
+              say('الأستاذ متصل وجاهز!');
               this.keepaliveTimer = setInterval(() => {
                 if (!this.isConnected() || this.micEnabled) return;
                 const silentB64 = float32ToBase64PCM16(new Float32Array(1600), 16000, 16000);
@@ -762,31 +894,22 @@ CRITICAL RULES:
           };
         });
 
-        // Kick off lesson WITH a mandatory board write + 3D object right away!
         this.sendTextTurn(
-          `سلّم على التلميذ بالدارجة، اكتب عنوان الدرس (${lessonState.topic}) بالعربية على السبورة، أظهر مثالاً مجسماً، اطرح سؤالاً واحداً ثم انتظر.`
+          `سلّم على التلميذ باللهجة الجزائرية في جملتين قصيرتين فقط! اكتب عنوان الدرس (${lessonState.topic}) بالعربية على السبورة بـ write_on_board، اخلق أول مثال ثلاثي الأبعاد بـ spawn_object (smoke_reveal)، ثم اسكت واطرح سؤالاً سهلاً!`
         );
       }
 
       async _handleServerMessage(msg) {
         const sc = msg.serverContent;
         if (sc) {
-          if (sc.interrupted) {
-            teacher.interruptSpeech();
-            markStudentActive();
-          }
-          if (sc.inputTranscription?.text) {
-            markStudentActive();
-            appendTranscript('Student', sc.inputTranscription.text);
-          }
-          if (sc.outputTranscription?.text) {
-            appendTranscript('Teacher', sc.outputTranscription.text);
-          }
+          if (sc.interrupted) { teacher.interruptSpeech(); markStudentActive(); }
+          if (sc.inputTranscription?.text) { markStudentActive(); appendTranscript('التلميذ', sc.inputTranscription.text); }
+          if (sc.outputTranscription?.text) appendTranscript('الأستاذ', sc.outputTranscription.text);
           for (const part of (sc.modelTurn?.parts || [])) {
             if (part.inlineData?.data && String(part.inlineData.mimeType || '').startsWith('audio/pcm')) {
               if (!teacher.isSpeaking) {
+                toolsCalledThisTurn = 0;
                 this.speechSessionId = await teacher.startStreamingSpeech(24000);
-                // Do NOT override board gaze if currently writing on or pointing at the board!
                 if (teacher.focusMode === 'student') teacher.faceToward(getStudentHeadWorldPos(), false);
               }
               await teacher.pushSpeechChunk(base64ToFloat32PCM16(part.inlineData.data), this.speechSessionId);
@@ -794,20 +917,25 @@ CRITICAL RULES:
           }
           if (sc.turnComplete) {
             await teacher.finishStreamingSpeech(this.speechSessionId);
-            if (!turnHadVisual) {
-              airDraw(); teacher.setGesture('draw_air');
-              this.sendContextNote('[تذكير] في دورك القادم ابدأ بأداة مرئية (مثال مجسم جديد أو كتابة على السبورة)، ثم جملتان وسؤال.');
-            }
-            turnHadVisual = false;
             lastTeacherEndMs = performance.now();
+            // Keep the magical 3D teaching alive! Remind Gemini silently if it stopped using visual tools.
+            if (toolsCalledThisTurn === 0) {
+              turnsWithoutVisual++;
+              if (turnsWithoutVisual >= 1) {
+                turnsWithoutVisual = 0;
+                this.sendContextNote(
+                  `[System Cue: تذكّر أن تتكلم بجملتين قصيرتين فقط وتستعمل دائماً أدوات الـ 3D! في ردك القادم استعمل spawn_object أو transform_object أو remove_object (dissolve) أو draw_in_air أو write_on_board بالعربية لتوضح الفكرة للطفل!]`
+                );
+              }
+            } else {
+              turnsWithoutVisual = 0;
+            }
           }
         }
         if (msg.toolCall?.functionCalls?.length) {
           const functionResponses = [];
           for (const fn of msg.toolCall.functionCalls) {
             const result = await executeTeacherAction(fn.name, fn.args || {});
-            if (VISUAL_TOOLS.includes(fn.name)) turnHadVisual = true;
-            result.reminder = 'بالدارجة: جملتان ثم سؤال واحد ثم انتظر. واصل الأمثلة المرئية.';
             functionResponses.push({ id: fn.id, name: fn.name, response: { result } });
           }
           if (this.isConnected()) this.ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
@@ -816,40 +944,27 @@ CRITICAL RULES:
 
       sendTextTurn(text) {
         if (!this.isConnected() || !text) return;
-        this.ws.send(JSON.stringify({
-          clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true }
-        }));
+        this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } }));
       }
-
       sendContextNote(note) {
         if (!this.isConnected()) return;
-        this.ws.send(JSON.stringify({
-          clientContent: { turns: [{ role: 'user', parts: [{ text: note }] }], turnComplete: false }
-        }));
+        this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: note }] }], turnComplete: false } }));
       }
 
       async toggleMic() {
         if (this.micEnabled) { this.stopMic(); return false; }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
-        });
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
         const source = ctx.createMediaStreamSource(stream);
         const proc = ctx.createScriptProcessor(2048, 1, 1);
         proc.onaudioprocess = ev => {
           if (!this.isConnected() || !this.micEnabled) return;
           const samples = ev.inputBuffer.getChannelData(0);
-          // Detect student voice energy so proactive nudge pauses while child is actually talking!
-          let sq = 0;
-          for (let i = 0; i < samples.length; i += 4) sq += samples[i] * samples[i];
-          const rms = Math.sqrt(sq / (samples.length / 4));
-          if (rms > 0.035 && !teacher.isSpeaking) markStudentActive();
-
-          const b64 = float32ToBase64PCM16(samples, ctx.sampleRate, 16000);
-          this.ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: b64 } } }));
+          let sq = 0; for (let i = 0; i < samples.length; i += 4) sq += samples[i] * samples[i];
+          if (Math.sqrt(sq / (samples.length / 4)) > 0.035 && !teacher.isSpeaking) markStudentActive();
+          this.ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: float32ToBase64PCM16(samples, ctx.sampleRate, 16000) } } }));
         };
-        source.connect(proc);
-        proc.connect(ctx.destination);
+        source.connect(proc); proc.connect(ctx.destination);
         this.micStream = stream; this.micCtx = ctx; this.micNode = proc; this.micEnabled = true;
         return true;
       }
@@ -860,7 +975,6 @@ CRITICAL RULES:
         if (this.micCtx) { this.micCtx.close().catch(() => {}); this.micCtx = null; }
         if (this.micStream) { this.micStream.getTracks().forEach(t => t.stop()); this.micStream = null; }
       }
-
       disconnect() {
         this.stopMic(); clearInterval(this.keepaliveTimer);
         if (this.ws) { try { this.ws.close(1000); } catch {} this.ws = null; }
@@ -870,63 +984,63 @@ CRITICAL RULES:
 
     const liveClient = new GeminiLiveSession();
 
-    // Proactive silence watchdog: Teacher takes initiative if the child is quiet!
     setInterval(() => {
       if (!document.querySelector('#proactiveOn').checked) return;
       if (!liveClient.isConnected() || teacher.isSpeaking) return;
       const now = performance.now();
       const quietSince = Math.max(lastStudentActivityMs, lastTeacherEndMs);
-      const waitMs = silenceNudgeCount === 0 ? 25000 : silenceNudgeCount === 1 ? 45000 : 1e9;
+      const waitMs = silenceNudgeCount === 0 ? 9500 : silenceNudgeCount === 1 ? 16500 : 25000;
       if (now - quietSince >= waitMs) {
-        silenceNudgeCount++;
-        lastTeacherEndMs = now;
-        const sceneSummary = world.getSceneSummary();
+        silenceNudgeCount++; lastTeacherEndMs = now;
+        const objs = world.getSceneSummary();
         liveClient.sendTextTurn(
-          `[System Cue: The student has been quiet for ${Math.round(waitMs / 1000)} seconds. Take friendly initiative! Gently encourage them, ask a super easy fun question about the current lesson (${lessonState.topic}), or spawn/transform a playful 3D object (${sceneSummary.length ? 'current objects: ' + sceneSummary.map(o => o.id).join(', ') : 'no objects yet — spawn one right now!'}) to get them excited and talking!]`
+          `[System Cue: التلميذ ساكت منذ ${Math.round(waitMs / 1000)} ثوانٍ! بادر بلطف ومرح باللهجة الجزائرية في جملتين قصيرتين فقط، وذوّب أو غيّر مجسّماً أو ارسم شكلاً في الهواء (draw_in_air) أو اخلق مثالاً ممتعاً (${objs.length ? 'المجسّمات الحالية: ' + objs.map(o => o.id).join(', ') : 'لا يوجد مجسّم — اخلق واحداً!'}) ثم اسأل سؤالاً سهلاً يشجّعه يتكلم!]`
         );
       }
     }, 2000);
 
     // =========================================================================
-    // 6. SECTION 18 VOLUME DEMO
+    // 6. VOLUME DEMO (Arabic Board + Air Drawing + Water Tank + Smoke!)
     // =========================================================================
     async function runVolumeVerificationDemo() {
       try {
         world.clearAllObjects();
         await executeTeacherAction('change_teacher_position', { location: 'board', look_at: 'board' });
         await executeTeacherAction('write_on_board', {
-          mode: 'write', title: 'Volume of a Rectangular Prism',
-          lines: ['Volume = amount of 3D space inside.', 'Drag or tap the blue tank to inspect it!']
+          mode: 'write', title: 'قياس الحجم — متوازي المستطيلات',
+          lines: ['الحجم هو الفضاء اللي يعمره الجسم من الداخل.', 'المس الخزان ولا حرّكو بيدك باش تشوفو من كل جهة!']
         });
         await new Promise(r => setTimeout(r, 1200));
         await executeTeacherAction('change_teacher_position', { location: 'center', look_at: 'student' });
-        await new Promise(r => setTimeout(r, 1100));
+        await new Promise(r => setTimeout(r, 900));
+        spawnAirStroke('rectangle', { color: 0x7ce3c4, duration: 2.0, center: [0.15, 1.25, -1.05] });
+        await new Promise(r => setTimeout(r, 1000));
         const spawn = await executeTeacherAction('spawn_object', {
           type: 'water_container', object_id: 'volume_tank_01',
           position: [0.15, 1.18, -1.05],
           dimensions: { length: 0.45, width: 0.32, height: 0.32 },
-          waterFill: 0.1, animation: 'smoke_reveal'
+          waterFill: 0.12, animation: 'smoke_reveal'
         });
         await new Promise(r => setTimeout(r, 1650));
         await executeTeacherAction('highlight_object', { object_id: spawn.object_id, enabled: true, show_measurements: true, unit: 'dm' });
-        await new Promise(r => setTimeout(r, 900));
-        await executeTeacherAction('transform_object', { object_id: spawn.object_id, waterFill: 0.78 });
-        await new Promise(r => setTimeout(r, 1500));
+        await new Promise(r => setTimeout(r, 850));
+        await executeTeacherAction('transform_object', { object_id: spawn.object_id, waterFill: 0.8 });
+        await new Promise(r => setTimeout(r, 1450));
         await executeTeacherAction('transform_object', {
           object_id: spawn.object_id, dimensions: { length: 0.45, width: 0.32, height: 0.62 },
           waterFill: 0.85, show_measurements: true, unit: 'dm'
         });
         await new Promise(r => setTimeout(r, 1400));
         await executeTeacherAction('write_on_board', {
-          mode: 'formula', formula: 'V = Length × Width × Height',
-          subtitle: 'Doubling the height doubles the volume!', highlight_terms: ['Length', 'Width', 'Height']
+          mode: 'formula', formula: 'الحجم = الطول × العرض × الارتفاع',
+          subtitle: 'كي نضاعف الارتفاع يضاعف الحجم أيضاً!', highlight_terms: ['الطول', 'العرض', 'الارتفاع']
         });
-        say('Volume demo ready! Tap or drag the water tank!');
+        say('تجربة الحجم جاهزة! المس الخزان أو حرّكو بيدك.');
       } catch (e) { fail(e); }
     }
 
     // =========================================================================
-    // 7. UI BINDINGS
+    // 7. UI BINDINGS (NO await inside non-async callbacks!)
     // =========================================================================
     document.querySelector('#repoUrlInput').value = APP_CONFIG.repoBaseUrl;
     document.querySelector('#proxyUrlInput').value = APP_CONFIG.geminiProxyWsUrl;
@@ -943,13 +1057,13 @@ CRITICAL RULES:
 
     document.querySelector('#connectLiveBtn').onclick = async () => {
       try {
-        if (liveClient.isConnected()) { liveClient.disconnect(); say('Disconnected.'); return; }
+        if (liveClient.isConnected()) { liveClient.disconnect(); say('تم قطع الاتصال.'); return; }
         await liveClient.connect({
           proxyWsUrl: document.querySelector('#proxyUrlInput').value.trim(),
           apiKey: document.querySelector('#apiKeyInput').value.trim(),
           model: document.querySelector('#modelSelect').value,
           voice: document.querySelector('#voiceSelect').value,
-          systemInstruction: getSelectedLessonInstruction() + LIVE_RULES
+          systemInstruction: getSelectedLessonInstruction()
         });
       } catch (e) { fail(e); }
     };
@@ -968,20 +1082,11 @@ CRITICAL RULES:
       const txt = inp.value.trim();
       if (!txt) return;
       if (!liveClient.isConnected()) return fail(new Error('Connect Teacher AI first.'));
-      markStudentActive();
-      appendTranscript('Student', txt);
-      liveClient.sendTextTurn(txt);
-      inp.value = '';
+      markStudentActive(); appendTranscript('التلميذ', txt); liveClient.sendTextTurn(txt); inp.value = '';
     };
 
     document.querySelector('#runVolumeScenarioBtn').onclick = runVolumeVerificationDemo;
-    try { teacher.userYaw = Number(localStorage.getItem('teacherYaw')) || 0; } catch {}
-    document.querySelector('#turnTeacher').onclick = () => {
-      teacher.userYaw = ((teacher.userYaw || 0) + Math.PI / 2) % (Math.PI * 2);
-      try { localStorage.setItem('teacherYaw', teacher.userYaw); } catch {}
-      teacher.faceToward(getStudentHeadWorldPos(), false);
-    };
-    document.querySelector('#resetDemoBtn').onclick = () => { world.clearAllObjects(); teacher.clearIK('both'); say('Objects cleared.'); };
+    document.querySelector('#resetDemoBtn').onclick = () => { world.clearAllObjects(); teacher.clearIK('both'); say('تم مسح المجسّمات.'); };
 
     document.querySelector('#toggleRoomBtn').onclick = () => {
       world.setClassroomVisible(!world.classroomVisible, true);
@@ -1013,27 +1118,24 @@ CRITICAL RULES:
       } catch (e) { fail(e); }
     };
 
-    // Loading an SPZ environment AUTOMATICALLY hides the built-in procedural classroom!
     let activeSpz = null;
     document.querySelector('#loadSpz').onclick = async () => {
       try {
         const f = document.querySelector('#spz').files?.[0];
         if (!f) throw new Error('Choose an SPZ/PLY/SPLAT file first.');
         say('Decoding SPZ classroom…');
-        const splat = new SplatMesh({ fileBytes: (await f.arrayBuffer()).slice(0), fileName: f.name, lod: true });
+        const bytes = (await f.arrayBuffer()).slice(0);
+        const splat = new SplatMesh({ fileBytes: bytes, fileName: f.name, lod: true });
         await splat.initialized;
-        splat.frustumCulled = false;
-        splat.renderOrder = -10;
+        splat.frustumCulled = false; splat.renderOrder = -10;
         splat.traverse?.(n => {
           n.renderOrder = -10;
-          const ms = Array.isArray(n.material) ? n.material : (n.material ? [n.material] : []);
-          for (const m of ms) m.depthWrite = false;
+          for (const m of (Array.isArray(n.material) ? n.material : (n.material ? [n.material] : []))) m.depthWrite = false;
         });
         if (activeSpz) scene.remove(activeSpz);
-        activeSpz = splat;
-        scene.add(splat);
+        activeSpz = splat; scene.add(splat);
         scene.background = new THREE.Color(0x0b1118);
-        world.setClassroomVisible(false, true); // Hide built-in walls/floor/desks, keep smartboard toggleable!
+        world.setClassroomVisible(false, true);
         say('SPZ loaded! Built-in classroom hidden automatically.');
       } catch (e) { fail(e); }
     };
@@ -1085,7 +1187,7 @@ CRITICAL RULES:
     };
 
     // =========================================================================
-    // 8. MAIN LOOP — Passes Live Student Head Position EVERY Frame!
+    // 8. MAIN LOOP
     // =========================================================================
     let prev = performance.now();
     let elapsed = 0;
@@ -1102,6 +1204,7 @@ CRITICAL RULES:
       teacher.update(dt, elapsed, getStudentHeadWorldPos());
       world.update(dt, elapsed);
       vfx.update(dt, elapsed);
+      updateAirStrokes(dt);
 
       renderer.render(scene, camera);
     });
@@ -1119,9 +1222,8 @@ CRITICAL RULES:
       if (APP_CONFIG.defaultTeacherVsplatUrl) {
         try { await teacher.loadVsplatFromUrl(APP_CONFIG.defaultTeacherVsplatUrl); } catch (e) { fail(e); }
       }
-      say('Classroom ready. Connect Teacher AI or tap Verify Volume Demo.');
+      say('القسم جاهز! اضغط Connect Teacher AI أو تجربة الحجم 3D.');
     })();
   </script>
-<button id="turnTeacher" style="position:fixed;bottom:12px;left:12px;z-index:50;padding:10px">⟲ دوّر الأستاذ</button>
 </body>
 </html>
