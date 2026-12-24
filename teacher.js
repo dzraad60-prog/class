@@ -38,15 +38,11 @@ function writeGlb(json, parts) {
   const bb = vsConcat([...parts, new Uint8Array((4 - (bodyLen % 4)) % 4)]);
   const out = new ArrayBuffer(12 + 8 + jb.length + 8 + bb.length);
   const dv = new DataView(out);
-  dv.setUint32(0, 0x46546c67, true);
-  dv.setUint32(4, 2, true);
-  dv.setUint32(8, out.byteLength, true);
-  dv.setUint32(12, jb.length, true);
-  dv.setUint32(16, 0x4e4f534a, true);
+  dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.byteLength, true);
+  dv.setUint32(12, jb.length, true); dv.setUint32(16, 0x4e4f534a, true);
   new Uint8Array(out, 20, jb.length).set(jb);
   const bo = 20 + jb.length;
-  dv.setUint32(bo, bb.length, true);
-  dv.setUint32(bo + 4, 0x004e4942, true);
+  dv.setUint32(bo, bb.length, true); dv.setUint32(bo + 4, 0x004e4942, true);
   new Uint8Array(out, bo + 8, bb.length).set(bb);
   return out;
 }
@@ -63,10 +59,7 @@ function makeQuatContinuous(joints, rotArr, N) {
   }
 }
 
-/**
- * STRICT uniform timestamp grid required by @viggle/splat-engine-three.
- * NEVER clamp the last frame with Math.min(duration, k / fps)!
- */
+// Strict uniform timestamp grid required by @viggle/splat-engine-three
 function bakeFrameTimes(duration, fps) {
   const M = Math.max(2, Math.ceil(duration * fps) + 1);
   return Array.from({ length: M }, (_, k) => k / fps);
@@ -92,12 +85,10 @@ function writeClipGlbFast(skel, rotArr, transArr, frameTimes, clipName) {
   const addAccessor = (arr, type, count, minmax) => {
     const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
     json.bufferViews.push({ buffer: 0, byteOffset: binLen, byteLength: bytes.byteLength });
-    chunks.push(bytes);
-    binLen += bytes.byteLength;
+    chunks.push(bytes); binLen += bytes.byteLength;
     const acc = { bufferView: json.bufferViews.length - 1, componentType: 5126, count, type };
     if (minmax) Object.assign(acc, minmax);
-    json.accessors.push(acc);
-    return json.accessors.length - 1;
+    json.accessors.push(acc); return json.accessors.length - 1;
   };
   const timeArr = new Float32Array(frameTimes);
   const timeAcc = addAccessor(timeArr, 'SCALAR', N, { min: [timeArr[0]], max: [timeArr[N - 1]] });
@@ -138,8 +129,7 @@ const vsShort = n => String(n || '').replace(/^mixamorig\d*:?/, '');
 const vsPosOf = m => new THREE.Vector3().setFromMatrixPosition(m);
 const vsQuatOf = m => {
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
-  m.decompose(p, q, s);
-  return q;
+  m.decompose(p, q, s); return q;
 };
 
 const _qmul = (a, b) => [
@@ -151,11 +141,7 @@ const _qmul = (a, b) => [
 const _qconj = q => [-q[0], -q[1], -q[2], q[3]];
 const _qrot = (q, v) => {
   const t = [2 * (q[1] * v[2] - q[2] * v[1]), 2 * (q[2] * v[0] - q[0] * v[2]), 2 * (q[0] * v[1] - q[1] * v[0])];
-  return [
-    v[0] + q[3] * t[0] + (q[1] * t[2] - q[2] * t[1]),
-    v[1] + q[3] * t[1] + (q[2] * t[0] - q[0] * t[2]),
-    v[2] + q[3] * t[2] + (q[0] * t[1] - q[1] * t[0])
-  ];
+  return [v[0] + q[3] * t[0] + (q[1] * t[2] - q[2] * t[1]), v[1] + q[3] * t[1] + (q[2] * t[0] - q[0] * t[2]), v[2] + q[3] * t[2] + (q[0] * t[1] - q[1] * t[0])];
 };
 const _qaxis = (ax, ang) => { const s = Math.sin(ang / 2); return [ax[0] * s, ax[1] * s, ax[2] * s, Math.cos(ang / 2)]; };
 const _sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -164,20 +150,15 @@ const _clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
 const _sstep = (a, b, x) => { const t = _clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 export function analyzeSpeech(x, sr) {
-  const M = Math.max(1, Math.round(sr / 16000));
-  const nd = Math.floor(x.length / M);
-  const xd = new Float32Array(nd);
+  const M = Math.max(1, Math.round(sr / 16000)), nd = Math.floor(x.length / M), xd = new Float32Array(nd);
   for (let i = 0; i < nd; i++) { let s = 0; for (let k = 0; k < M; k++) s += x[i * M + k]; xd[i] = s / M; }
-  const fs = sr / M, FPS = 60;
-  const nF = Math.max(2, Math.ceil((x.length / sr) * FPS) + 1);
-  const W = Math.round(0.03 * fs), order = Math.round(fs / 1000) + 2;
-  const hw = new Float32Array(W);
+  const fs = sr / M, FPS = 60, nF = Math.max(2, Math.ceil((x.length / sr) * FPS) + 1);
+  const W = Math.round(0.03 * fs), order = Math.round(fs / 1000) + 2, hw = new Float32Array(W);
   for (let i = 0; i < W; i++) hw[i] = 0.54 - 0.46 * Math.cos((2 * Math.PI * i) / (W - 1));
   const grid = []; for (let f = 220; f <= 3600; f += 20) grid.push(f);
   const cosT = grid.map(f => {
     const w = (2 * Math.PI * f) / fs, c = new Float64Array(order + 1), s = new Float64Array(order + 1);
-    for (let k = 0; k <= order; k++) { c[k] = Math.cos(w * k); s[k] = Math.sin(w * k); }
-    return [c, s];
+    for (let k = 0; k <= order; k++) { c[k] = Math.cos(w * k); s[k] = Math.sin(w * k); } return [c, s];
   });
   const frame = new Float64Array(W), r = new Float64Array(order + 1), a = new Float64Array(order + 1), tmp = new Float64Array(order + 1);
   const eDb = new Float32Array(nF), hf = new Float32Array(nF), F1 = new Float32Array(nF), F2 = new Float32Array(nF);
@@ -241,8 +222,7 @@ export function buildTrack(raw, { smooth = 1, carryState = null } = {}) {
     const out = new Float32Array(n); let y = initY;
     for (let i = 0; i < n; i++) {
       const tau = (src[i] > y ? atk : rel) * smooth;
-      y += (src[i] - y) * (1 - Math.exp(-dt / tau));
-      out[i] = y;
+      y += (src[i] - y) * (1 - Math.exp(-dt / tau)); out[i] = y;
     }
     return { out, endY: y };
   };
@@ -250,11 +230,7 @@ export function buildTrack(raw, { smooth = 1, carryState = null } = {}) {
   const r = one(raw.round, 0.045, 0.1, carryState?.round ?? 0);
   const w = one(raw.wide, 0.045, 0.1, carryState?.wide ?? 0);
   const c = one(raw.close, 0.02, 0.04, carryState?.close ?? 0);
-  return {
-    fps: raw.fps, n, duration: raw.duration,
-    jaw: j.out, round: r.out, wide: w.out, close: c.out,
-    endState: { jaw: j.endY, round: r.endY, wide: w.endY, close: c.endY }
-  };
+  return { fps: raw.fps, n, duration: raw.duration, jaw: j.out, round: r.out, wide: w.out, close: c.out, endState: { jaw: j.endY, round: r.endY, wide: w.endY, close: c.endY } };
 }
 
 const BLINK_LEN = 0.16;
@@ -271,30 +247,21 @@ export class LipSyncFace {
     this.jawSpec = skel.faceSpecs.get('FACIAL_C_Jaw') || null;
     this.ok = !!this.jawSpec;
     this.pivot = this.ok ? this.jawSpec.p0 : [0, 0, 0];
-    this.jawRot = skel.faceGroups.jawRot;
-    this.follow = skel.faceGroups.follow;
-    this.upper = skel.faceGroups.upper;
-    this.upperSkin = skel.faceGroups.upperSkin;
-    this.lower = skel.faceGroups.lower;
-    this.lowerSkin = skel.faceGroups.lowerSkin;
-    this.corners = skel.faceGroups.corners;
-    this.cheeks = skel.faceGroups.cheeks;
-    this.lidUpper = skel.faceGroups.lidUpper;
-    this.lidLower = skel.faceGroups.lidLower;
+    this.jawRot = skel.faceGroups.jawRot; this.follow = skel.faceGroups.follow;
+    this.upper = skel.faceGroups.upper; this.upperSkin = skel.faceGroups.upperSkin;
+    this.lower = skel.faceGroups.lower; this.lowerSkin = skel.faceGroups.lowerSkin;
+    this.corners = skel.faceGroups.corners; this.cheeks = skel.faceGroups.cheeks;
+    this.lidUpper = skel.faceGroups.lidUpper; this.lidLower = skel.faceGroups.lidLower;
     this.blinkTimes = blink ? blinkSchedule(7, blink.horizon ?? 120) : [];
-    this.blinkAmp = blink?.amount ?? 1;
-    this.blinkTimeOffset = blinkTimeOffset;
-    this.jawMax = 0.26;
-    this.gains = { jaw: 1, lips: 1, ...gains };
-    this.track = track; this.lead = lead;
-    this.out = new Map();
+    this.blinkAmp = blink?.amount ?? 1; this.blinkTimeOffset = blinkTimeOffset;
+    this.jawMax = 0.26; this.gains = { jaw: 1, lips: 1, ...gains };
+    this.track = track; this.lead = lead; this.out = new Map();
     this.params = { jaw: 0, round: 0, wide: 0, close: 0 };
   }
   paramsAt(t) {
     const tr = this.track, P = this.params;
     if (!tr) { P.jaw = P.round = P.wide = P.close = 0; return P; }
-    let x = (t + this.lead) * tr.fps;
-    x = x < 0 ? 0 : x > tr.n - 1 ? tr.n - 1 : x;
+    let x = (t + this.lead) * tr.fps; x = x < 0 ? 0 : x > tr.n - 1 ? tr.n - 1 : x;
     const i0 = Math.floor(x), i1 = Math.min(tr.n - 1, i0 + 1), f = x - i0;
     for (const k of ['jaw', 'round', 'wide', 'close']) P[k] = tr[k][i0] * (1 - f) + tr[k][i1] * f;
     return P;
@@ -322,26 +289,19 @@ export class LipSyncFace {
     for (const s of this.corners) move(s, [s.side * (-0.011 * p + 0.007 * w), -0.004 * J + 0.002 * w, 0.01 * p - 0.003 * J - 0.002 * w]);
     for (const s of this.cheeks) move(s, [s.side * (-0.004 * p + 0.004 * w), -0.004 * J + 0.002 * w, 0.003 * p]);
     const b = this.blinkAt(t + this.blinkTimeOffset) * this.blinkAmp;
-    if (b > 0) {
-      for (const s of this.lidUpper) move(s, [0, -0.007 * b, 0]);
-      for (const s of this.lidLower) move(s, [0, 0.002 * b, 0]);
-    }
+    if (b > 0) { for (const s of this.lidUpper) move(s, [0, -0.007 * b, 0]); for (const s of this.lidLower) move(s, [0, 0.002 * b, 0]); }
     return P;
   }
   blinkAt(t) {
     const wrapped = t % 115;
-    for (const t0 of this.blinkTimes) {
-      if (wrapped < t0) break;
-      const u = (wrapped - t0) / BLINK_LEN;
-      if (u < 1) return Math.sin(Math.PI * u);
-    }
+    for (const t0 of this.blinkTimes) { if (wrapped < t0) break; const u = (wrapped - t0) / BLINK_LEN; if (u < 1) return Math.sin(Math.PI * u); }
     return 0;
   }
   pose(name) { return this.out.get(name) || null; }
 }
 
 // ============================================================================
-// 2. FULL-TREE SKELETON PARSER (Preserves ALL twist bones & fingers!)
+// 2. FULL-TREE SKELETON PARSER
 // ============================================================================
 
 function parseSkeletonData(skeletonBuffer) {
@@ -349,62 +309,33 @@ function parseSkeletonData(skeletonBuffer) {
   const nodes = json.nodes;
   if (!json.skins?.[0]?.joints?.length) throw new Error('Skeleton GLB has no skin joints.');
   if (!nodes.some(n => n.name === 'FACIAL_C_Jaw')) throw new Error('Skeleton GLB is missing FACIAL_C_Jaw.');
-
-  const joints = json.skins[0].joints;
-  const jointSet = new Set(joints);
-  const tgtParent = new Map();
+  const joints = json.skins[0].joints, jointSet = new Set(joints), tgtParent = new Map();
   for (const j of joints) for (const c of nodes[j].children ?? []) if (jointSet.has(c)) tgtParent.set(c, j);
-  const rootNode = joints.find(j => !tgtParent.has(j));
-  const tgtOrder = [];
+  const rootNode = joints.find(j => !tgtParent.has(j)), tgtOrder = [];
   (function walk(n) { tgtOrder.push(n); for (const c of nodes[n].children ?? []) if (jointSet.has(c)) walk(c); })(rootNode);
-
   const tgtByName = new Map(joints.map(j => [nodes[j].name, j]));
   const restT = new Map(joints.map(n => [n, new THREE.Vector3(...(nodes[n].translation ?? [0, 0, 0]))]));
   const restQ = new Map(joints.map(n => [n, new THREE.Quaternion(...(nodes[n].rotation ?? [0, 0, 0, 1]))]));
-  const nodeLocal = n => new THREE.Matrix4().compose(
-    new THREE.Vector3(...(n.translation ?? [0, 0, 0])),
-    new THREE.Quaternion(...(n.rotation ?? [0, 0, 0, 1])),
-    new THREE.Vector3(...(n.scale ?? [1, 1, 1]))
-  );
+  const nodeLocal = n => new THREE.Matrix4().compose(new THREE.Vector3(...(n.translation ?? [0, 0, 0])), new THREE.Quaternion(...(n.rotation ?? [0, 0, 0, 1])), new THREE.Vector3(...(n.scale ?? [1, 1, 1])));
   const W0 = new Map();
-  for (const n of tgtOrder) {
-    const p = tgtParent.get(n);
-    W0.set(n, (p === undefined ? new THREE.Matrix4() : W0.get(p).clone()).multiply(nodeLocal(nodes[n])));
-  }
-  const W0rot = new Map(tgtOrder.map(n => [n, vsQuatOf(W0.get(n))]));
-  const W0pos = new Map(tgtOrder.map(n => [n, vsPosOf(W0.get(n))]));
-
+  for (const n of tgtOrder) { const p = tgtParent.get(n); W0.set(n, (p === undefined ? new THREE.Matrix4() : W0.get(p).clone()).multiply(nodeLocal(nodes[n]))); }
+  const W0rot = new Map(tgtOrder.map(n => [n, vsQuatOf(W0.get(n))])), W0pos = new Map(tgtOrder.map(n => [n, vsPosOf(W0.get(n))]));
   const up = new THREE.Vector3(0, 1, 0);
-  const uArmR = tgtByName.get('upperarm_r'), lArmR = tgtByName.get('lowerarm_r');
-  const uArmL = tgtByName.get('upperarm_l'), lArmL = tgtByName.get('lowerarm_l');
-  const restUpperDirR = (uArmR !== undefined && lArmR !== undefined)
-    ? W0pos.get(lArmR).clone().sub(W0pos.get(uArmR)).normalize() : new THREE.Vector3(-1, 0, 0);
-  const restUpperDirL = (uArmL !== undefined && lArmL !== undefined)
-    ? W0pos.get(lArmL).clone().sub(W0pos.get(uArmL)).normalize() : new THREE.Vector3(1, 0, 0);
-  const leftVec = (uArmL !== undefined && uArmR !== undefined)
-    ? W0pos.get(uArmL).clone().sub(W0pos.get(uArmR)).projectOnPlane(up).normalize()
-    : new THREE.Vector3(1, 0, 0);
-  const rightVec = leftVec.clone().negate();
-  const fwdVec = new THREE.Vector3().crossVectors(leftVec, up).normalize();
+  const uArmR = tgtByName.get('upperarm_r'), lArmR = tgtByName.get('lowerarm_r'), uArmL = tgtByName.get('upperarm_l'), lArmL = tgtByName.get('lowerarm_l');
+  const restUpperDirR = (uArmR !== undefined && lArmR !== undefined) ? W0pos.get(lArmR).clone().sub(W0pos.get(uArmR)).normalize() : new THREE.Vector3(-1, 0, 0);
+  const restUpperDirL = (uArmL !== undefined && lArmL !== undefined) ? W0pos.get(lArmL).clone().sub(W0pos.get(uArmL)).normalize() : new THREE.Vector3(1, 0, 0);
+  const leftVec = (uArmL !== undefined && uArmR !== undefined) ? W0pos.get(uArmL).clone().sub(W0pos.get(uArmR)).projectOnPlane(up).normalize() : new THREE.Vector3(1, 0, 0);
+  const rightVec = leftVec.clone().negate(), fwdVec = new THREE.Vector3().crossVectors(leftVec, up).normalize();
   const elbowHingeAxis = new THREE.Vector3().crossVectors(fwdVec, up).normalize();
-
+  const kneeHingeAxis = elbowHingeAxis.clone().negate(); // Bending calf backward!
   const orderIdx = new Map(tgtOrder.map((n, i) => [n, i]));
-  const parentIdx = tgtOrder.map(n => {
-    const p = tgtParent.get(n);
-    return p === undefined ? -1 : orderIdx.get(p);
-  });
-
-  // Collect finger bones for natural relaxed curl!
+  const parentIdx = tgtOrder.map(n => { const p = tgtParent.get(n); return p === undefined ? -1 : orderIdx.get(p); });
   const fingersR = [], fingersL = [];
-  for (const fn of ['index', 'middle', 'ring', 'pinky']) {
-    for (let k = 1; k <= 3; k++) {
-      const nr = tgtByName.get(`${fn}_0${k}_r`); if (nr !== undefined) fingersR.push(nr);
-      const nl = tgtByName.get(`${fn}_0${k}_l`); if (nl !== undefined) fingersL.push(nl);
-    }
+  for (const fn of ['index', 'middle', 'ring', 'pinky']) for (let k = 1; k <= 3; k++) {
+    const nr = tgtByName.get(`${fn}_0${k}_r`); if (nr !== undefined) fingersR.push(nr);
+    const nl = tgtByName.get(`${fn}_0${k}_l`); if (nl !== undefined) fingersL.push(nl);
   }
-
-  const nNodes = nodes.length;
-  const par = new Array(nNodes).fill(-1);
+  const nNodes = nodes.length, par = new Array(nNodes).fill(-1);
   nodes.forEach((nd, i) => (nd.children || []).forEach(c => { par[c] = i; }));
   const wq = new Array(nNodes), wp = new Array(nNodes), done = new Array(nNodes).fill(false);
   const world = i => {
@@ -419,57 +350,41 @@ function parseSkeletonData(skeletonBuffer) {
   const spec = name => {
     if (faceSpecs.has(name)) return faceSpecs.get(name);
     const i = byName.get(name); if (i === undefined) return null;
-    const s = {
-      name, q0: nodes[i].rotation || [0, 0, 0, 1], t0: nodes[i].translation || [0, 0, 0],
-      Pq: par[i] >= 0 ? wq[par[i]] : [0, 0, 0, 1], p0: wp[i],
-      side: name.startsWith('FACIAL_L_') ? 1 : name.startsWith('FACIAL_R_') ? -1 : 0
-    };
+    const s = { name, q0: nodes[i].rotation || [0, 0, 0, 1], t0: nodes[i].translation || [0, 0, 0], Pq: par[i] >= 0 ? wq[par[i]] : [0, 0, 0, 1], p0: wp[i], side: name.startsWith('FACIAL_L_') ? 1 : name.startsWith('FACIAL_R_') ? -1 : 0 };
     faceSpecs.set(name, s); return s;
   };
-  const G = names => names.map(spec).filter(Boolean);
-  const LR = base => [`FACIAL_L_${base}`, `FACIAL_R_${base}`];
+  const G = names => names.map(spec).filter(Boolean), LR = base => [`FACIAL_L_${base}`, `FACIAL_R_${base}`];
   spec('FACIAL_C_Jaw');
   const lidNames = nodes.map(nd => nd.name || '').filter(x => /^FACIAL_[LR]_Eyelid(Upper|Lower)/.test(x) && jointSet.has(byName.get(x)));
   const faceGroups = {
     jawRot: G(['FACIAL_C_Jaw', 'FACIAL_C_LowerLipRotation']),
-    follow: [
-      ...LR('12IPV_UnderChin3').map(s => [s, 1]), ...LR('12IPV_UnderChin5').map(s => [s, 1]),
-      ...LR('12IPV_UnderChin6').map(s => [s, 1]), ...LR('JawBulge').map(s => [s, 0.6]), ...LR('Masseter').map(s => [s, 0.4])
-    ].map(([s, k]) => ({ s: spec(s), k })).filter(o => o.s),
+    follow: [...LR('12IPV_UnderChin3').map(s => [s, 1]), ...LR('12IPV_UnderChin5').map(s => [s, 1]), ...LR('12IPV_UnderChin6').map(s => [s, 1]), ...LR('JawBulge').map(s => [s, 0.6]), ...LR('Masseter').map(s => [s, 0.4])].map(([s, k]) => ({ s: spec(s), k })).filter(o => o.s),
     upper: G(['FACIAL_C_LipUpper', ...LR('LipUpper'), ...LR('LipUpperOuter')]),
     upperSkin: G(['FACIAL_C_12IPV_LipUpperSkin1', 'FACIAL_C_12IPV_LipUpperSkin2', ...LR('12IPV_LipUpperSkin')]),
     lower: G(['FACIAL_C_MouthLower']),
     lowerSkin: G(['FACIAL_C_12IPV_LipLowerSkin1', ...LR('12IPV_LipLowerSkin'), ...LR('12IPV_LipLowerOuterSkin1')]),
-    corners: G(LR('LipCorner')),
-    cheeks: G([...LR('CheekLower'), ...LR('NasolabialBulge')]),
-    lidUpper: G(lidNames.filter(x => /Upper/.test(x))),
-    lidLower: G(lidNames.filter(x => /Lower/.test(x)))
+    corners: G(LR('LipCorner')), cheeks: G([...LR('CheekLower'), ...LR('NasolabialBulge')]),
+    lidUpper: G(lidNames.filter(x => /Upper/.test(x))), lidLower: G(lidNames.filter(x => /Lower/.test(x)))
   };
   const faceNodeList = joints.filter(n => faceSpecs.has(nodes[n].name) || lidNames.includes(nodes[n].name));
-
   return {
     json, bin, nodes, joints, tgtParent, rootNode, tgtOrder, orderIdx, parentIdx, tgtByName,
     restT, restQ, W0, W0rot, W0pos,
-    basis: { up, left: leftVec, right: rightVec, fwd: fwdVec, elbowHingeAxis },
-    restUpperDirR, restUpperDirL, fingersR, fingersL,
-    faceSpecs, faceGroups, faceNodeList
+    basis: { up, left: leftVec, right: rightVec, fwd: fwdVec, elbowHingeAxis, kneeHingeAxis },
+    restUpperDirR, restUpperDirL, fingersR, fingersL, faceSpecs, faceGroups, faceNodeList
   };
 }
 
 export function retargetFbxToGlb(FBXLoaderCls, skeletonBuffer, fbxBuffer) {
   const skel = parseSkeletonData(skeletonBuffer);
-  const fbx = new FBXLoaderCls().parse(fbxBuffer, '');
-  fbx.updateMatrixWorld(true);
-  const clip = fbx.animations[0];
-  if (!clip) throw new Error('FBX contains no animation clip');
+  const fbx = new FBXLoaderCls().parse(fbxBuffer, ''); fbx.updateMatrixWorld(true);
+  const clip = fbx.animations[0]; if (!clip) throw new Error('FBX contains no animation clip');
   const srcBones = []; fbx.traverse(o => { if (o.isBone) srcBones.push(o); });
   const srcIdx = new Map(srcBones.map((b, i) => [vsShort(b.name), i]));
-  const hipsI = srcIdx.get('Hips');
-  if (hipsI === undefined) throw new Error('No mixamorig:Hips bone in FBX');
+  const hipsI = srcIdx.get('Hips'); if (hipsI === undefined) throw new Error('No mixamorig:Hips bone in FBX');
   const srcBase = srcBones[hipsI].parent ? srcBones[hipsI].parent.matrixWorld.clone() : new THREE.Matrix4();
   const srcRest = srcBones.map(b => ({ p: b.position.clone(), q: b.quaternion.clone() }));
-  const interps = new Map();
-  let times = null, fallbackTimes = null;
+  const interps = new Map(); let times = null, fallbackTimes = null;
   for (const tr of clip.tracks) {
     const dot = tr.name.lastIndexOf('.'); if (dot < 0) continue;
     const i = srcIdx.get(vsShort(tr.name.slice(0, dot))), prop = tr.name.slice(dot + 1);
@@ -495,18 +410,17 @@ export function retargetFbxToGlb(FBXLoaderCls, skeletonBuffer, fbxBuffer) {
     }
     return W;
   };
-  const srcRestW = srcWorlds(srcRest);
-  const srcRestPos = i => vsPosOf(srcRestW[i]);
+  const srcRestW = srcWorlds(srcRest), srcRestPos = i => vsPosOf(srcRestW[i]);
   const tgtRestPos = n => skel.W0pos.get(n).clone();
-  const tPos = name => tgtRestPos(skel.tgtByName.get(name));
-  const sPos = name => srcRestPos(srcIdx.get(name));
+  const tPos = name => tgtRestPos(skel.tgtByName.get(name)), sPos = name => srcRestPos(srcIdx.get(name));
   const anatomyBasis = (upV, latV) => {
     const u = upV.clone().normalize(), l = latV.clone().sub(u.clone().multiplyScalar(latV.dot(u))).normalize();
     return new THREE.Matrix4().makeBasis(l, u, new THREE.Vector3().crossVectors(l, u).normalize());
   };
-  const Ms = anatomyBasis(sPos('Head').sub(sPos('Hips')), sPos('LeftArm').sub(sPos('RightArm')));
-  const Mt = anatomyBasis(tPos('head').sub(tPos('pelvis')), tPos('upperarm_l').sub(tPos('upperarm_r')));
-  const qB = vsQuatOf(new THREE.Matrix4().multiplyMatrices(Mt, Ms.clone().transpose()));
+  const qB = vsQuatOf(new THREE.Matrix4().multiplyMatrices(
+    anatomyBasis(tPos('head').sub(tPos('pelvis')), tPos('upperarm_l').sub(tPos('upperarm_r'))),
+    anatomyBasis(sPos('Head').sub(sPos('Hips')), sPos('LeftArm').sub(sPos('RightArm'))).clone().transpose()
+  ));
   const qBinv = qB.clone().invert();
   const scale = tPos('pelvis').distanceTo(tPos('foot_l')) / sPos('Hips').distanceTo(sPos('LeftFoot'));
   const pairs = [];
@@ -518,56 +432,37 @@ export function retargetFbxToGlb(FBXLoaderCls, skeletonBuffer, fbxBuffer) {
   const isDescendant = (m, n) => { for (let p = skel.tgtParent.get(m); p !== undefined; p = skel.tgtParent.get(p)) if (p === n) return true; return false; };
   const childInfo = new Map();
   for (const { s, t, sName } of pairs) {
-    const cands = srcBones[s].children
-      .filter(c => c.isBone && VSPLAT_MAP[vsShort(c.name)] !== undefined && skel.tgtByName.has(VSPLAT_MAP[vsShort(c.name)]) && isDescendant(skel.tgtByName.get(VSPLAT_MAP[vsShort(c.name)]), t))
-      .map(c => srcBones.indexOf(c));
+    const cands = srcBones[s].children.filter(c => c.isBone && VSPLAT_MAP[vsShort(c.name)] !== undefined && skel.tgtByName.has(VSPLAT_MAP[vsShort(c.name)]) && isDescendant(skel.tgtByName.get(VSPLAT_MAP[vsShort(c.name)]), t)).map(c => srcBones.indexOf(c));
     if (!cands.length) continue;
     const ci = cands.find(i => vsShort(srcBones[i].name) === VSPLAT_PREFER_CHILD[sName]) ?? cands[0];
-    childInfo.set(t, {
-      sChild: ci,
-      u0: srcRestPos(ci).sub(srcRestPos(s)).normalize().applyQuaternion(qB),
-      t0: tgtRestPos(skel.tgtByName.get(VSPLAT_MAP[vsShort(srcBones[ci].name)])).sub(tgtRestPos(t)).normalize()
-    });
+    childInfo.set(t, { sChild: ci, u0: srcRestPos(ci).sub(srcRestPos(s)).normalize().applyQuaternion(qB), t0: tgtRestPos(skel.tgtByName.get(VSPLAT_MAP[vsShort(srcBones[ci].name)])).sub(tgtRestPos(t)).normalize() });
   }
   return { times, fbxT0, fbxDuration, hipsI, srcLocals, srcWorlds, srcRestW, qB, qBinv, scale, srcOfTgt, childInfo };
 }
 
 // ============================================================================
-// 3. FLUID ORGANIC FULL-TREE COMPOSITOR (Uniform 30fps Grid + Follow-Through!)
+// 3. FULL-TREE COMPOSITOR WITH PIVOT-STEP TURNING, WALKING & SMOOTH MOTION
 // ============================================================================
 
 export function buildCombinedClip(skel, {
-  fbxCtx = null,
-  fbxTimeOffset = 0,
-  face = null,
-  duration = 2.8,
-  fps = 30,
-  clipName = 'teacher_clip',
-  isSpeaking = false,
-  gesture = 'relax',
-  gestureTimeOffset = 0,
-  prevEndD = null
+  fbxCtx = null, fbxTimeOffset = 0, face = null, duration = 3.0, fps = 30,
+  clipName = 'teacher_clip', isSpeaking = false, isWalking = false, turnRate = 0,
+  gesture = 'relax', gestureTimeOffset = 0, prevEndD = null
 } = {}) {
-  const frameTimes = bakeFrameTimes(Math.max(0.2, duration), fps);
-  const N = frameTimes.length;
-  const J = skel.tgtOrder.length;
+  const frameTimes = bakeFrameTimes(Math.max(0.25, duration), fps);
+  const N = frameTimes.length, J = skel.tgtOrder.length;
+  const rotArr = new Map(), transArr = new Map();
+  for (const n of skel.joints) { rotArr.set(n, new Float32Array(N * 4)); transArr.set(n, new Float32Array(N * 3)); }
 
-  const rotArr = new Map();
-  const transArr = new Map();
-  for (const n of skel.joints) {
-    rotArr.set(n, new Float32Array(N * 4));
-    transArr.set(n, new Float32Array(N * 3));
-  }
-
-  const { up, left, right, fwd, elbowHingeAxis } = skel.basis;
+  const { up, left, right, fwd, elbowHingeAxis, kneeHingeAxis } = skel.basis;
   const down = up.clone().negate();
-
   const clavR = skel.tgtByName.get('clavicle_r'), clavL = skel.tgtByName.get('clavicle_l');
   const uArmR = skel.tgtByName.get('upperarm_r'), lArmR = skel.tgtByName.get('lowerarm_r');
   const uArmL = skel.tgtByName.get('upperarm_l'), lArmL = skel.tgtByName.get('lowerarm_l');
+  const thighL = skel.tgtByName.get('thigh_l'), calfL = skel.tgtByName.get('calf_l');
+  const thighR = skel.tgtByName.get('thigh_r'), calfR = skel.tgtByName.get('calf_r');
   const spine1 = skel.tgtByName.get('spine_01'), spine2 = skel.tgtByName.get('spine_02'), spine3 = skel.tgtByName.get('spine_03');
-  const neck1 = skel.tgtByName.get('neck_01'), headN = skel.tgtByName.get('head');
-  const pelvisN = skel.tgtByName.get('pelvis');
+  const neck1 = skel.tgtByName.get('neck_01'), headN = skel.tgtByName.get('head'), pelvisN = skel.tgtByName.get('pelvis');
 
   const Dt = Array.from({ length: J }, () => new THREE.Quaternion());
   const localDelta = Array.from({ length: J }, () => new THREE.Quaternion());
@@ -575,22 +470,12 @@ export function buildCombinedClip(skel, {
   const restTArr = skel.tgtOrder.map(n => skel.restT.get(n));
   const _qTmp = new THREE.Quaternion(), _qTmp2 = new THREE.Quaternion(), _vDir = new THREE.Vector3();
   const _endD = Array.from({ length: J }, () => new THREE.Quaternion());
-
-  const setLocalDelta = (node, q) => {
-    if (node === undefined) return;
-    const i = skel.orderIdx.get(node);
-    if (i !== undefined) localDelta[i].copy(q);
-  };
+  const setLocalDelta = (node, q) => { if (node !== undefined) { const i = skel.orderIdx.get(node); if (i !== undefined) localDelta[i].copy(q); } };
 
   for (let f = 0; f < N; f++) {
-    const t = frameTimes[f];
-    const gt = t + gestureTimeOffset;
+    const t = frameTimes[f], gt = t + gestureTimeOffset;
     let speechEnergy = 0;
-    if (face) {
-      const fp = face.setFrame(t);
-      speechEnergy = Math.min(1, fp.jaw * 1.5);
-    }
-
+    if (face) speechEnergy = Math.min(1, face.setFrame(t).jaw * 1.5);
     for (let i = 0; i < J; i++) localDelta[i].identity();
     let pelvisDY = 0, pelvisDX = 0;
 
@@ -613,124 +498,95 @@ export function buildCombinedClip(skel, {
       }
       pelvisDY = vsPosOf(Ws[fbxCtx.hipsI]).sub(vsPosOf(fbxCtx.srcRestW[fbxCtx.hipsI])).applyQuaternion(fbxCtx.qB).multiplyScalar(fbxCtx.scale).y;
     } else if (gesture !== 'rest') {
-      // Multi-phase organic weight shift + breathing S-curve + clavicle lift + finger curl!
-      const breath = Math.sin(gt * 1.65) * 0.018;
-      const sway = Math.sin(gt * 0.62) * 0.028 + Math.sin(gt * 1.13) * 0.01;
-      const yawShift = Math.sin(gt * 0.49) * 0.045 + (isSpeaking ? Math.sin(gt * 1.25) * 0.03 : 0);
-      pelvisDX = Math.sin(gt * 0.62) * 0.018;
+      const turnMag = Math.min(1, Math.abs(turnRate));
+      const stepActive = isWalking ? 1.0 : turnMag * 0.85;
+      const stepPhase = gt * (isWalking ? 5.6 : 6.4);
 
-      setLocalDelta(spine1, _qTmp.setFromAxisAngle(fwd, sway * 0.5).multiply(_qTmp2.setFromAxisAngle(up, yawShift * 0.35)));
-      setLocalDelta(spine2, _qTmp.setFromAxisAngle(left, breath + (isSpeaking ? 0.028 : 0)).multiply(_qTmp2.setFromAxisAngle(up, yawShift * 0.45)));
-      setLocalDelta(spine3, _qTmp.setFromAxisAngle(left, breath * 0.7).multiply(_qTmp2.setFromAxisAngle(fwd, -sway * 0.45)));
+      // Hip / pelvis leads turn & shifts weight between legs!
+      const breath = Math.sin(gt * 1.65) * 0.018;
+      const sway = Math.sin(gt * 0.62) * 0.025 + Math.sin(stepPhase) * 0.03 * stepActive;
+      const hipLeadYaw = turnRate * 0.14 + Math.sin(gt * 0.49) * 0.04;
+      pelvisDX = sway * 0.5;
+      pelvisDY = stepActive > 0.05 ? Math.abs(Math.sin(stepPhase)) * 0.022 * stepActive : 0;
+
+      // Leg stride / pivot-step kinematics (stops turning like a rigid frozen block!)
+      if (stepActive > 0.05) {
+        const legSwing = Math.sin(stepPhase) * (isWalking ? 0.38 : 0.18) * stepActive;
+        const kneeLiftL = Math.max(0, Math.sin(stepPhase)) * (isWalking ? 0.5 : 0.36) * stepActive;
+        const kneeLiftR = Math.max(0, -Math.sin(stepPhase)) * (isWalking ? 0.5 : 0.36) * stepActive;
+        setLocalDelta(thighL, _qTmp.setFromAxisAngle(elbowHingeAxis, legSwing + kneeLiftL * 0.4));
+        setLocalDelta(calfL, _qTmp.setFromAxisAngle(kneeHingeAxis, kneeLiftL));
+        setLocalDelta(thighR, _qTmp.setFromAxisAngle(elbowHingeAxis, -legSwing + kneeLiftR * 0.4));
+        setLocalDelta(calfR, _qTmp.setFromAxisAngle(kneeHingeAxis, kneeLiftR));
+      }
+
+      setLocalDelta(spine1, _qTmp.setFromAxisAngle(fwd, sway * 0.45).multiply(_qTmp2.setFromAxisAngle(up, hipLeadYaw * 0.35)));
+      setLocalDelta(spine2, _qTmp.setFromAxisAngle(left, breath + (isSpeaking ? 0.026 : 0)).multiply(_qTmp2.setFromAxisAngle(up, hipLeadYaw * 0.4)));
+      setLocalDelta(spine3, _qTmp.setFromAxisAngle(left, breath * 0.6).multiply(_qTmp2.setFromAxisAngle(up, -turnRate * 0.08)));
 
       const wBeat = isSpeaking ? (0.55 + speechEnergy * 0.65) : 0.18;
-      const rLift = (gesture === 'point' || gesture === 'board') ? 0.56
-        : gesture === 'explain' ? 0.25 + Math.sin(gt * 2.0) * 0.09 * wBeat + Math.sin(gt * 0.85) * 0.05
-          : gesture === 'compare' ? 0.32 + Math.sin(gt * 2.1) * 0.1
-            : 0.05 + Math.sin(gt * 1.1) * 0.02;
-      const rFwd = (gesture === 'point' || gesture === 'board') ? 0.72
-        : gesture === 'explain' ? 0.34 + Math.cos(gt * 1.6) * 0.09 * wBeat
-          : gesture === 'compare' ? 0.5
-            : 0.08 + Math.sin(gt * 0.9) * 0.025;
+      const walkArm = isWalking ? Math.sin(stepPhase) * 0.25 : 0;
+      const rLift = (gesture === 'point' || gesture === 'board') ? 0.55 : gesture === 'explain' ? 0.26 + Math.sin(gt * 1.95) * 0.09 * wBeat : gesture === 'compare' ? 0.32 + Math.sin(gt * 2.1) * 0.1 : 0.05;
+      const rFwd = (gesture === 'point' || gesture === 'board') ? 0.72 : gesture === 'explain' ? 0.34 + Math.cos(gt * 1.55) * 0.09 * wBeat : gesture === 'compare' ? 0.5 : 0.08 - walkArm;
+      const lLift = gesture === 'compare' ? 0.32 - Math.sin(gt * 2.1) * 0.1 : gesture === 'explain' ? 0.16 + Math.sin(gt * 1.5 + 1.4) * 0.07 * wBeat : 0.05;
+      const lFwd = gesture === 'compare' ? 0.5 : gesture === 'explain' ? 0.26 : 0.08 + walkArm;
 
-      const lLift = gesture === 'compare' ? 0.32 - Math.sin(gt * 2.1) * 0.1
-        : gesture === 'explain' ? 0.16 + Math.sin(gt * 1.55 + 1.4) * 0.07 * wBeat
-          : 0.05 + Math.cos(gt * 1.0) * 0.02;
-      const lFwd = gesture === 'compare' ? 0.5 : (gesture === 'explain' ? 0.26 + Math.sin(gt * 1.3 + 0.8) * 0.06 : 0.08);
-
-      // Subtle clavicle lift when arm rises (major realism cue!)
       setLocalDelta(clavR, _qTmp.setFromAxisAngle(fwd, -rLift * 0.18));
       setLocalDelta(clavL, _qTmp.setFromAxisAngle(fwd, lLift * 0.18));
+      setLocalDelta(uArmR, _qTmp.setFromUnitVectors(skel.restUpperDirR, _vDir.copy(down).multiplyScalar(Math.max(0.26, 0.94 - rLift)).addScaledVector(right, 0.25).addScaledVector(fwd, rFwd).normalize()));
+      setLocalDelta(uArmL, _qTmp.setFromUnitVectors(skel.restUpperDirL, _vDir.copy(down).multiplyScalar(Math.max(0.26, 0.94 - lLift)).addScaledVector(left, 0.25).addScaledVector(fwd, lFwd).normalize()));
 
-      const rDir = _vDir.copy(down).multiplyScalar(Math.max(0.26, 0.94 - rLift)).addScaledVector(right, 0.25).addScaledVector(fwd, rFwd).normalize();
-      setLocalDelta(uArmR, _qTmp.setFromUnitVectors(skel.restUpperDirR, rDir));
-
-      const lDir = _vDir.copy(down).multiplyScalar(Math.max(0.26, 0.94 - lLift)).addScaledVector(left, 0.25).addScaledVector(fwd, lFwd).normalize();
-      setLocalDelta(uArmL, _qTmp.setFromUnitVectors(skel.restUpperDirL, lDir));
-
-      // Strict 1-DOF elbow hinge — ALWAYS bends naturally forward!
-      const rBend = (gesture === 'point' || gesture === 'board') ? 0.26
-        : gesture === 'explain' ? 0.58 + Math.sin(gt * 2.3) * 0.14 * wBeat
-          : gesture === 'compare' ? 0.64
-            : 0.22 + Math.sin(gt * 1.1) * 0.04;
-      const lBend = gesture === 'compare' ? 0.64
-        : gesture === 'explain' ? 0.44 + Math.cos(gt * 1.8) * 0.11 * wBeat
-          : 0.22 + Math.cos(gt * 0.95) * 0.04;
+      const rBend = (gesture === 'point' || gesture === 'board') ? 0.26 : gesture === 'explain' ? 0.56 + Math.sin(gt * 2.3) * 0.14 * wBeat : gesture === 'compare' ? 0.64 : 0.22;
+      const lBend = gesture === 'compare' ? 0.64 : gesture === 'explain' ? 0.44 + Math.cos(gt * 1.8) * 0.11 * wBeat : 0.22;
       setLocalDelta(lArmR, _qTmp.setFromAxisAngle(elbowHingeAxis, rBend));
       setLocalDelta(lArmL, _qTmp.setFromAxisAngle(elbowHingeAxis, lBend));
 
-      // Subtle relaxed finger curl so hands never look like stiff paddles!
       const curlAmt = 0.22 + (isSpeaking ? speechEnergy * 0.08 : 0);
-      const qCurl = _qTmp.setFromAxisAngle(fwd, curlAmt);
-      for (const fn of skel.fingersR) setLocalDelta(fn, qCurl);
-      const qCurlL = _qTmp2.setFromAxisAngle(fwd, -curlAmt);
+      const qCurlR = _qTmp.setFromAxisAngle(fwd, curlAmt), qCurlL = _qTmp2.setFromAxisAngle(fwd, -curlAmt);
+      for (const fn of skel.fingersR) setLocalDelta(fn, qCurlR);
       for (const fn of skel.fingersL) setLocalDelta(fn, qCurlL);
 
-      for (let i = 0; i < J; i++) {
-        const p = skel.parentIdx[i];
-        if (p < 0) Dt[i].identity();
-        else Dt[i].copy(localDelta[i]).multiply(Dt[p]);
-      }
+      for (let i = 0; i < J; i++) { const p = skel.parentIdx[i]; Dt[i].copy(p < 0 ? localDelta[i].identity() : _qTmp.copy(localDelta[i]).multiply(Dt[p])); }
     } else {
       for (let i = 0; i < J; i++) Dt[i].identity();
     }
 
-    // Speech-driven head micro-nods + curiosity tilt (propagated cleanly to face!)
     if (headN !== undefined && neck1 !== undefined && gesture !== 'rest') {
-      const nod = isSpeaking ? (speechEnergy * 0.085 + Math.sin(gt * 2.7) * 0.025) : Math.sin(gt * 0.8) * 0.015;
+      const nod = isSpeaking ? (speechEnergy * 0.08 + Math.sin(gt * 2.7) * 0.025) : Math.sin(gt * 0.8) * 0.015;
       const tilt = isSpeaking ? Math.sin(gt * 1.15) * 0.045 : Math.sin(gt * 0.55) * 0.02;
-      const turn = isSpeaking ? Math.sin(gt * 0.92) * 0.06 : Math.sin(gt * 0.44) * 0.03;
-      const dNeck = new THREE.Quaternion().setFromAxisAngle(up, turn * 0.4).multiply(new THREE.Quaternion().setFromAxisAngle(left, nod * 0.35));
-      const dHead = new THREE.Quaternion().setFromAxisAngle(up, turn * 0.6).multiply(new THREE.Quaternion().setFromAxisAngle(left, nod * 0.65)).multiply(new THREE.Quaternion().setFromAxisAngle(fwd, tilt)).multiply(dNeck);
+      const headLead = turnRate * 0.18 + (isSpeaking ? Math.sin(gt * 0.92) * 0.055 : 0);
+      const dNeck = new THREE.Quaternion().setFromAxisAngle(up, headLead * 0.4).multiply(new THREE.Quaternion().setFromAxisAngle(left, nod * 0.35));
+      const dHead = new THREE.Quaternion().setFromAxisAngle(up, headLead * 0.6).multiply(new THREE.Quaternion().setFromAxisAngle(left, nod * 0.65)).multiply(new THREE.Quaternion().setFromAxisAngle(fwd, tilt)).multiply(dNeck);
       const ni = skel.orderIdx.get(neck1), hi = skel.orderIdx.get(headN);
       for (let i = 0; i < J; i++) {
         let cur = i;
-        while (cur >= 0) {
-          if (cur === hi) { Dt[i].premultiply(dHead); break; }
-          if (cur === ni) { Dt[i].premultiply(dNeck); break; }
-          cur = skel.parentIdx[cur];
-        }
+        while (cur >= 0) { if (cur === hi) { Dt[i].premultiply(dHead); break; } if (cur === ni) { Dt[i].premultiply(dNeck); break; } cur = skel.parentIdx[cur]; }
       }
     }
 
-    if (prevEndD && t < 0.18) {
-      const u = THREE.MathUtils.clamp(t / 0.18, 0, 1);
-      const s = u * u * (3 - 2 * u);
+    if (prevEndD && t < 0.2) {
+      const u = THREE.MathUtils.clamp(t / 0.2, 0, 1), s = u * u * (3 - 2 * u);
       for (let i = 0; i < J; i++) Dt[i].slerpQuaternions(prevEndD[i], Dt[i], s);
     }
-
     if (f === N - 1) for (let i = 0; i < J; i++) _endD[i].copy(Dt[i]);
 
     const f4 = f * 4, f3 = f * 3;
     for (let i = 0; i < J; i++) {
-      const n = skel.tgtOrder[i], p = skel.parentIdx[i];
-      const rq = rotArr.get(n), rt = transArr.get(n);
-      if (p < 0) {
-        rq[f4] = 0; rq[f4 + 1] = 0; rq[f4 + 2] = 0; rq[f4 + 3] = 1;
-        rt[f3] = 0; rt[f3 + 1] = 0; rt[f3 + 2] = 0;
-      } else {
+      const n = skel.tgtOrder[i], p = skel.parentIdx[i], rq = rotArr.get(n), rt = transArr.get(n);
+      if (p < 0) { rq[f4] = rq[f4 + 1] = rq[f4 + 2] = 0; rq[f4 + 3] = 1; rt[f3] = rt[f3 + 1] = rt[f3 + 2] = 0; }
+      else {
         const wGlb = _qTmp.copy(Dt[i]).multiply(W0rotArr[i]);
         const rOut = p === 0 ? wGlb : _qTmp2.copy(Dt[p]).multiply(W0rotArr[p]).invert().multiply(wGlb);
         rq[f4] = rOut.x; rq[f4 + 1] = rOut.y; rq[f4 + 2] = rOut.z; rq[f4 + 3] = rOut.w;
-        const tr = restTArr[i];
-        rt[f3] = tr.x + (n === pelvisN ? pelvisDX : 0);
-        rt[f3 + 1] = tr.y + (n === pelvisN ? pelvisDY : 0);
-        rt[f3 + 2] = tr.z;
+        const tr = restTArr[i]; rt[f3] = tr.x + (n === pelvisN ? pelvisDX : 0); rt[f3 + 1] = tr.y + (n === pelvisN ? pelvisDY : 0); rt[f3 + 2] = tr.z;
       }
     }
 
-    if (face) {
-      for (const n of skel.faceNodeList) {
-        const o = face.pose(skel.nodes[n].name);
-        if (o) {
-          const rq = rotArr.get(n), rt = transArr.get(n);
-          rq[f4] = o.q[0]; rq[f4 + 1] = o.q[1]; rq[f4 + 2] = o.q[2]; rq[f4 + 3] = o.q[3];
-          rt[f3] = o.t[0]; rt[f3 + 1] = o.t[1]; rt[f3 + 2] = o.t[2];
-        }
-      }
+    if (face) for (const n of skel.faceNodeList) {
+      const o = face.pose(skel.nodes[n].name);
+      if (o) { const rq = rotArr.get(n), rt = transArr.get(n); rq[f4] = o.q[0]; rq[f4 + 1] = o.q[1]; rq[f4 + 2] = o.q[2]; rq[f4 + 3] = o.q[3]; rt[f3] = o.t[0]; rt[f3 + 1] = o.t[1]; rt[f3 + 2] = o.t[2]; }
     }
   }
-
   return { clipGlb: writeClipGlbFast(skel, rotArr, transArr, frameTimes, clipName), endD: _endD };
 }
 
@@ -746,43 +602,28 @@ export class TeacherController {
     this.onStatus = options.onStatus || (() => {});
     this.onError = options.onError || (e => console.error(e));
 
-    this.root = new THREE.Group();
-    this.root.name = 'teacher_root';
-    this.root.position.set(-0.62, 0, -2.05);
-    this.scene.add(this.root);
+    this.root = new THREE.Group(); this.root.name = 'teacher_root'; this.root.position.set(-0.62, 0, -2.05); this.scene.add(this.root);
+    this.rightHandAnchor = new THREE.Object3D(); this.rightHandAnchor.position.set(-0.22, 1.15, 0.35);
+    this.leftHandAnchor = new THREE.Object3D(); this.leftHandAnchor.position.set(0.22, 1.15, 0.35);
+    this.root.add(this.rightHandAnchor, this.leftHandAnchor);
 
-    this.rightHandAnchor = new THREE.Object3D();
-    this.rightHandAnchor.position.set(-0.22, 1.15, 0.35);
-    this.leftHandAnchor = new THREE.Object3D();
-    this.leftHandAnchor.position.set(0.22, 1.15, 0.35);
-    this.headAnchor = new THREE.Object3D();
-    this.headAnchor.position.set(0, 1.56, 0);
-    this.root.add(this.rightHandAnchor, this.leftHandAnchor, this.headAnchor);
-
-    this.skeletonBytes = null; this.skelData = null; this.vsplatModel = null;
-    this.skeletonProxy = null; this.fbxLoaderClass = null; this.activeFbx = null;
-    this.clipLoader = new SplatClipLoader();
+    this.skeletonBytes = null; this.skelData = null; this.vsplatModel = null; this.skeletonProxy = null;
+    this.fbxLoaderClass = null; this.activeFbx = null; this.clipLoader = new SplatClipLoader();
 
     this.yawOffsetDeg = Number(localStorage.getItem('teacherYawOffsetDeg') || 0);
-    this.targetYaw = 0;
-
-    this.blinkEnabled = true;
-    this.lipSyncSettings = { jaw: 1.05, lips: 1.05, lead: 0.05, smooth: 0.95 };
-    this.gesture = 'relax';
-    this.bodyClock = 0; this.blinkClock = 0;
+    this.targetYaw = 0; this.turnRate = 0;
+    this.blinkEnabled = true; this.lipSyncSettings = { jaw: 1.05, lips: 1.05, lead: 0.05, smooth: 0.95 };
+    this.gesture = 'relax'; this.bodyClock = 0; this.blinkClock = 0;
     this.studentHeadWorld = new THREE.Vector3(0, 1.48, 1.45);
     this.focusMode = 'student'; this.focusTimer = 0;
     this.walkTarget = null; this.walkEndLookAt = null; this.walkSpeed = 1.1; this.isWalking = false;
 
-    this._lastEndD = null;
-    this._faceCarryState = { jaw: 0, round: 0, wide: 0, close: 0 };
+    this._lastEndD = null; this._faceCarryState = { jaw: 0, round: 0, wide: 0, close: 0 };
     this._clipRebuildNeeded = false; this._isRebuildingClip = false; this._idleTimer = 0;
-
     this.audioCtx = null; this.isSpeaking = false; this._speechSessionId = 0;
     this._pcmStreamSampleRate = 24000; this._pcmBufferQueue = []; this._pcmQueuedSamples = 0;
     this._streamFirstChunkSent = false; this._streamNextPlayTime = 0; this._activeSources = [];
-    this._visualClipQueue = []; this._currentVisualClip = null;
-    this._fileAudio = null; this._fileAudioUrl = null; this._idleClip = null;
+    this._visualClipQueue = []; this._currentVisualClip = null; this._fileAudio = null; this._fileAudioUrl = null;
   }
 
   rotateYawOffset90() {
@@ -790,7 +631,6 @@ export class TeacherController {
     localStorage.setItem('teacherYawOffsetDeg', String(this.yawOffsetDeg));
     this.faceToward(this.studentHeadWorld, true);
     this.onStatus(`Teacher facing offset: ${this.yawOffsetDeg}°`);
-    return this.yawOffsetDeg;
   }
 
   async _ensureAudioCtx() {
@@ -798,71 +638,42 @@ export class TeacherController {
     if (this.audioCtx.state === 'suspended') await this.audioCtx.resume();
     return this.audioCtx;
   }
-  async _getFBXLoader() {
-    if (!this.fbxLoaderClass) this.fbxLoaderClass = (await import('three/addons/loaders/FBXLoader.js')).FBXLoader;
-    return this.fbxLoaderClass;
-  }
+  async _getFBXLoader() { if (!this.fbxLoaderClass) this.fbxLoaderClass = (await import('three/addons/loaders/FBXLoader.js')).FBXLoader; return this.fbxLoaderClass; }
 
   async loadSkeletonFromRepo(customUrl = null) {
     const url = customUrl || (this.repoBaseUrl + this.skeletonPath);
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Failed to fetch skeleton.glb (${res.status}) at ${url}`);
+    const res = await fetch(url); if (!res.ok) throw new Error(`Skeleton fetch failed (${res.status}) at ${url}`);
     return this.loadSkeletonBytes(await res.arrayBuffer(), url);
   }
-
-  loadSkeletonBytes(arrayBuffer, label = 'skeleton.glb') {
-    this.skeletonBytes = arrayBuffer;
-    this.skelData = parseSkeletonData(arrayBuffer);
-    this._lastEndD = null;
-    if (!this.vsplatModel) this._buildSkeletonProxyVisual();
-    this.faceToward(this.studentHeadWorld, true);
-    this._clipRebuildNeeded = true;
+  loadSkeletonBytes(ab, label = 'skeleton.glb') {
+    this.skeletonBytes = ab; this.skelData = parseSkeletonData(ab); this._lastEndD = null;
+    if (!this.vsplatModel) {
+      if (this.skeletonProxy) this.root.remove(this.skeletonProxy);
+      const p = new THREE.Group();
+      const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.44, 6, 12), new THREE.MeshStandardMaterial({ color: 0x3b82f6 })); b.position.y = 1.18;
+      const h = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 14), new THREE.MeshStandardMaterial({ color: 0x93c5fd })); h.position.y = 1.56;
+      p.add(b, h); this.skeletonProxy = p; this.root.add(p);
+    }
+    this.faceToward(this.studentHeadWorld, true); this._clipRebuildNeeded = true;
     this.onStatus(`Skeleton ready (${this.skelData.joints.length} joints) from ${label}.`);
     this.refreshIdleClip().catch(e => this.onError(e));
-    return this.skelData;
-  }
-
-  _buildSkeletonProxyVisual() {
-    if (this.skeletonProxy) this.root.remove(this.skeletonProxy);
-    const proxy = new THREE.Group();
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.44, 6, 12), new THREE.MeshStandardMaterial({ color: 0x3b82f6 }));
-    torso.position.set(0, 1.18, 0);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 14), new THREE.MeshStandardMaterial({ color: 0x93c5fd }));
-    head.position.set(0, 1.56, 0);
-    proxy.add(torso, head);
-    this.skeletonProxy = proxy; this.root.add(proxy);
-  }
-
-  async loadVsplatFromUrl(url) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`VSplat fetch failed (${res.status}) at ${url}`);
-    return this.loadVsplatFromBytes(await res.arrayBuffer(), url);
   }
 
   async loadVsplatFromBytes(bytes, label = 'teacher.vsplat') {
     const model = await new VSplatLoader().parseAsync(bytes.slice(0));
     model.renderOrder = 15; model.frustumCulled = false;
-    model.traverse(n => {
-      n.userData.isVsplat = true; n.frustumCulled = false; n.renderOrder = 15;
-      for (const m of (Array.isArray(n.material) ? n.material : (n.material ? [n.material] : []))) {
-        m.fog = false; m.depthWrite = false; m.depthTest = false;
-      }
-    });
+    model.traverse(n => { n.userData.isVsplat = true; n.frustumCulled = false; n.renderOrder = 15; for (const m of (Array.isArray(n.material) ? n.material : (n.material ? [n.material] : []))) { m.fog = false; m.depthWrite = false; m.depthTest = false; } });
     if (this.vsplatModel) { try { this.vsplatModel.stop?.(); } catch {} this.root.remove(this.vsplatModel); }
     if (this.skeletonProxy) { this.root.remove(this.skeletonProxy); this.skeletonProxy = null; }
-    this.vsplatModel = model; this.root.add(model);
-    this._lastEndD = null;
-    this.faceToward(this.studentHeadWorld, true);
-    await this.refreshIdleClip();
+    this.vsplatModel = model; this.root.add(model); this._lastEndD = null;
+    this.faceToward(this.studentHeadWorld, true); await this.refreshIdleClip();
     this.onStatus(`VSplat loaded: ${label}`);
-    return model;
   }
 
   async loadMixamoFbxFromBytes(bytes, name = 'animation.fbx') {
     if (!this.skeletonBytes) throw new Error('Skeleton GLB must be loaded first.');
     this.activeFbx = { name, bytes, ctx: retargetFbxToGlb(await this._getFBXLoader(), this.skeletonBytes, bytes) };
-    this._clipRebuildNeeded = true;
-    await this.refreshIdleClip();
+    this._clipRebuildNeeded = true; await this.refreshIdleClip();
     this.onStatus(`Mixamo FBX active: ${name}`);
   }
 
@@ -870,30 +681,17 @@ export class TeacherController {
     if (!this.vsplatModel) return;
     if (clip) {
       try { this.vsplatModel.play(clip, { loop }); } catch { this.vsplatModel.play(clip); }
-      this.vsplatModel.paused = false;
-      if (typeof this.vsplatModel.time === 'number') this.vsplatModel.time = startTime;
-      this.vsplatModel.update?.(0);
-    } else {
-      try { this.vsplatModel.stop?.(); } catch {}
-      this.vsplatModel.paused = true;
-    }
+      this.vsplatModel.paused = false; if (typeof this.vsplatModel.time === 'number') this.vsplatModel.time = startTime; this.vsplatModel.update?.(0);
+    } else { try { this.vsplatModel.stop?.(); } catch {} this.vsplatModel.paused = true; }
   }
 
-  async _bakeCompositedClip({ track = null, duration = 3.0, fps = 30, clipName = 'teacher_clip' } = {}) {
+  async _bakeCompositedClip({ track = null, duration = 3.2, fps = 30, clipName = 'teacher_clip' } = {}) {
     if (!this.skelData) return null;
-    const face = new LipSyncFace(this.skelData, {
-      track, gains: { jaw: this.lipSyncSettings.jaw, lips: this.lipSyncSettings.lips },
-      lead: this.lipSyncSettings.lead, blink: this.blinkEnabled ? { amount: 1, horizon: 120 } : null,
-      blinkTimeOffset: this.blinkClock
-    });
+    const face = new LipSyncFace(this.skelData, { track, gains: { jaw: this.lipSyncSettings.jaw, lips: this.lipSyncSettings.lips }, lead: this.lipSyncSettings.lead, blink: this.blinkEnabled ? { amount: 1, horizon: 120 } : null, blinkTimeOffset: this.blinkClock });
     const res = buildCombinedClip(this.skelData, {
-      fbxCtx: this.activeFbx?.ctx || null,
-      fbxTimeOffset: this.bodyClock,
-      face, duration, fps, clipName,
-      isSpeaking: this.isSpeaking,
-      gesture: this.gesture,
-      gestureTimeOffset: this.bodyClock,
-      prevEndD: this._lastEndD
+      fbxCtx: this.activeFbx?.ctx || null, fbxTimeOffset: this.bodyClock, face, duration, fps, clipName,
+      isSpeaking: this.isSpeaking, isWalking: this.isWalking, turnRate: this.turnRate,
+      gesture: this.gesture, gestureTimeOffset: this.bodyClock, prevEndD: this._lastEndD
     });
     this._lastEndD = res.endD;
     return await this.clipLoader.parseAsync(res.clipGlb);
@@ -905,154 +703,101 @@ export class TeacherController {
     try {
       const dur = this.activeFbx ? Math.min(6, Math.max(2, this.activeFbx.ctx.fbxDuration)) : 3.6;
       const clip = await this._bakeCompositedClip({ track: null, duration: dur, fps: 30, clipName: 'teacher_idle' });
-      this._idleClip = clip;
       if (!this.isSpeaking) this._playClip(clip, { loop: true, startTime: 0 });
       this._clipRebuildNeeded = false;
     } finally { this._isRebuildingClip = false; }
   }
 
   setGesture(name = 'explain') { this.gesture = name; this._clipRebuildNeeded = true; }
-  setPosture() {}
-  focusBoard(boardWorldPos, duration = 4.0) {
-    this.focusMode = 'board'; this.focusTimer = duration; this.gesture = 'board';
-    this.faceToward(boardWorldPos, false); this._clipRebuildNeeded = true;
-  }
-  pointAt(worldPos, _hand = 'right', duration = 3.2) {
-    this.focusMode = 'object'; this.focusTimer = duration; this.gesture = 'point';
-    this.faceToward(worldPos, false); this._clipRebuildNeeded = true;
-  }
-  drawPath(worldPoints, duration = 2.6) {
-    const mid = worldPoints?.[Math.floor(worldPoints.length / 2)];
-    if (mid) this.pointAt(mid, 'right', duration);
-  }
+  focusBoard(p, dur = 4.0) { this.focusMode = 'board'; this.focusTimer = dur; this.gesture = 'board'; this.faceToward(p, false); this._clipRebuildNeeded = true; }
+  pointAt(p, _h = 'right', dur = 3.2) { this.focusMode = 'object'; this.focusTimer = dur; this.gesture = 'point'; this.faceToward(p, false); this._clipRebuildNeeded = true; }
+  drawPath(pts, dur = 2.6) { const m = pts?.[Math.floor(pts.length / 2)]; if (m) this.pointAt(m, 'right', dur); }
   clearIK() { this.gesture = 'relax'; if (this.focusMode === 'object') this.focusMode = 'student'; this._clipRebuildNeeded = true; }
-  lookAt(worldPos) { if (worldPos) this.faceToward(worldPos, false); }
-
-  faceToward(worldPos, immediate = false) {
-    const p = worldPos?.clone ? worldPos.clone() : new THREE.Vector3(...worldPos);
-    const dx = p.x - this.root.position.x, dz = p.z - this.root.position.z;
-    if (dx * dx + dz * dz > 1e-4) {
-      this.targetYaw = Math.atan2(dx, dz) + THREE.MathUtils.degToRad(this.yawOffsetDeg);
-      if (immediate) this.root.rotation.y = this.targetYaw;
-    }
+  faceToward(p, imm = false) {
+    const t = p?.clone ? p.clone() : new THREE.Vector3(...p);
+    const dx = t.x - this.root.position.x, dz = t.z - this.root.position.z;
+    if (dx * dx + dz * dz > 1e-4) { this.targetYaw = Math.atan2(dx, dz) + THREE.MathUtils.degToRad(this.yawOffsetDeg); if (imm) this.root.rotation.y = this.targetYaw; }
   }
-
-  walkTo(worldPos, { lookAtPos = null, speed = 1.1 } = {}) {
-    const target = worldPos.clone ? worldPos.clone() : new THREE.Vector3(...worldPos); target.y = 0;
-    if (this.root.position.distanceTo(target) < 0.14) { if (lookAtPos) this.faceToward(lookAtPos, false); return; }
-    this.walkTarget = target; this.walkEndLookAt = lookAtPos || null; this.walkSpeed = speed; this.isWalking = true;
+  walkTo(p, { lookAtPos = null, speed = 1.1 } = {}) {
+    const t = p.clone ? p.clone() : new THREE.Vector3(...p); t.y = 0;
+    if (this.root.position.distanceTo(t) < 0.14) { if (lookAtPos) this.faceToward(lookAtPos, false); return; }
+    this.walkTarget = t; this.walkEndLookAt = lookAtPos || null; this.walkSpeed = speed; this.isWalking = true; this._clipRebuildNeeded = true;
   }
+  getHandWorldPosition(h = 'right', out = new THREE.Vector3()) { this.root.updateMatrixWorld(true); return (h === 'left' ? this.leftHandAnchor : this.rightHandAnchor).getWorldPosition(out); }
+  getHandAnchor(h = 'right') { return h === 'left' ? this.leftHandAnchor : this.rightHandAnchor; }
 
-  getHandWorldPosition(hand = 'right', out = new THREE.Vector3()) {
-    this.root.updateMatrixWorld(true);
-    return (hand === 'left' ? this.leftHandAnchor : this.rightHandAnchor).getWorldPosition(out);
-  }
-  getHandAnchor(hand = 'right') { return hand === 'left' ? this.leftHandAnchor : this.rightHandAnchor; }
-
-  async startStreamingSpeech(sampleRate = 24000) {
+  async startStreamingSpeech(sr = 24000) {
     const ctx = await this._ensureAudioCtx();
-    this._speechSessionId++;
-    this._pcmStreamSampleRate = sampleRate;
-    this._pcmBufferQueue = []; this._pcmQueuedSamples = 0; this._streamFirstChunkSent = false;
-    this._faceCarryState = { jaw: 0, round: 0, wide: 0, close: 0 };
-    this._visualClipQueue = []; this._currentVisualClip = null;
-    this._streamNextPlayTime = ctx.currentTime + 0.04;
-    this.isSpeaking = true;
-    this.gesture = 'explain';
-    return this._speechSessionId;
+    this._speechSessionId++; this._pcmStreamSampleRate = sr; this._pcmBufferQueue = []; this._pcmQueuedSamples = 0;
+    this._streamFirstChunkSent = false; this._faceCarryState = { jaw: 0, round: 0, wide: 0, close: 0 };
+    this._visualClipQueue = []; this._currentVisualClip = null; this._streamNextPlayTime = ctx.currentTime + 0.04;
+    this.isSpeaking = true; this.gesture = 'explain'; return this._speechSessionId;
   }
-
-  async pushSpeechChunk(float32Samples, sessionId = this._speechSessionId) {
-    if (sessionId !== this._speechSessionId || !float32Samples?.length) return;
+  async pushSpeechChunk(samples, sid = this._speechSessionId) {
+    if (sid !== this._speechSessionId || !samples?.length) return;
     const ctx = await this._ensureAudioCtx();
-    const buf = ctx.createBuffer(1, float32Samples.length, this._pcmStreamSampleRate);
-    buf.getChannelData(0).set(float32Samples);
+    const buf = ctx.createBuffer(1, samples.length, this._pcmStreamSampleRate); buf.getChannelData(0).set(samples);
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
     const startAt = Math.max(ctx.currentTime + 0.015, this._streamNextPlayTime);
-    src.start(startAt); this._streamNextPlayTime = startAt + buf.duration;
-    this._activeSources.push(src);
+    src.start(startAt); this._streamNextPlayTime = startAt + buf.duration; this._activeSources.push(src);
     src.onended = () => { const i = this._activeSources.indexOf(src); if (i >= 0) this._activeSources.splice(i, 1); };
-    const segStartAudioTime = startAt - this._pcmQueuedSamples / this._pcmStreamSampleRate;
-    this._pcmBufferQueue.push({ samples: float32Samples, startAudioTime: segStartAudioTime });
-    this._pcmQueuedSamples += float32Samples.length;
-    const thresholdSamples = this._streamFirstChunkSent ? Math.round(this._pcmStreamSampleRate * 1.5) : Math.round(this._pcmStreamSampleRate * 0.45);
-    if (this._pcmQueuedSamples >= thresholdSamples) await this._flushVisualSpeechSegment(sessionId);
+    this._pcmBufferQueue.push({ samples, startAudioTime: startAt - this._pcmQueuedSamples / this._pcmStreamSampleRate });
+    this._pcmQueuedSamples += samples.length;
+    // Longer 2.2s segments sharply reduce clip-swap stutters on mobile & Quest!
+    const threshold = this._streamFirstChunkSent ? Math.round(this._pcmStreamSampleRate * 2.2) : Math.round(this._pcmStreamSampleRate * 0.55);
+    if (this._pcmQueuedSamples >= threshold) await this._flushVisualSpeechSegment(sid);
   }
-
-  async finishStreamingSpeech(sessionId = this._speechSessionId) {
-    if (sessionId !== this._speechSessionId) return;
-    if (this._pcmQueuedSamples > 0) await this._flushVisualSpeechSegment(sessionId);
-  }
-
-  async _flushVisualSpeechSegment(sessionId) {
-    if (!this._pcmBufferQueue.length || sessionId !== this._speechSessionId) return;
-    const segAudioStart = this._pcmBufferQueue[0].startAudioTime;
-    const merged = new Float32Array(this._pcmQueuedSamples);
-    let offset = 0;
-    for (const item of this._pcmBufferQueue) { merged.set(item.samples, offset); offset += item.samples.length; }
+  async finishStreamingSpeech(sid = this._speechSessionId) { if (sid === this._speechSessionId && this._pcmQueuedSamples > 0) await this._flushVisualSpeechSegment(sid); }
+  async _flushVisualSpeechSegment(sid) {
+    if (!this._pcmBufferQueue.length || sid !== this._speechSessionId) return;
+    const segStart = this._pcmBufferQueue[0].startAudioTime, merged = new Float32Array(this._pcmQueuedSamples); let off = 0;
+    for (const item of this._pcmBufferQueue) { merged.set(item.samples, off); off += item.samples.length; }
     this._pcmBufferQueue = []; this._pcmQueuedSamples = 0; this._streamFirstChunkSent = true;
     const raw = analyzeSpeech(merged, this._pcmStreamSampleRate);
     const track = buildTrack(raw, { smooth: this.lipSyncSettings.smooth, carryState: this._faceCarryState });
     this._faceCarryState = track.endState;
-    const dur = Math.max(0.2, raw.duration);
+    const dur = Math.max(0.25, raw.duration);
     const clip = await this._bakeCompositedClip({ track, duration: dur, fps: 30, clipName: 'live_speech' });
-    if (sessionId !== this._speechSessionId || !clip) return;
-    this._visualClipQueue.push({ clip, startAudioTime: segAudioStart, duration: dur });
+    if (sid !== this._speechSessionId || !clip) return;
+    this._visualClipQueue.push({ clip, startAudioTime: segStart, duration: dur });
   }
-
   interruptSpeech() {
-    this._speechSessionId++;
-    for (const src of this._activeSources) { try { src.stop(); } catch {} }
-    this._activeSources = []; this._pcmBufferQueue = []; this._pcmQueuedSamples = 0;
-    this._visualClipQueue = []; this._currentVisualClip = null;
+    this._speechSessionId++; for (const s of this._activeSources) { try { s.stop(); } catch {} }
+    this._activeSources = []; this._pcmBufferQueue = []; this._pcmQueuedSamples = 0; this._visualClipQueue = []; this._currentVisualClip = null;
     this._faceCarryState = { jaw: 0, round: 0, wide: 0, close: 0 };
     if (this._fileAudio) { this._fileAudio.pause(); this._fileAudio.currentTime = 0; this._fileAudio = null; }
     this.isSpeaking = false; this.gesture = 'relax'; this._clipRebuildNeeded = true;
   }
-
-  async speakAudioFile(fileOrBlob) {
-    this.interruptSpeech();
-    const ctx = await this._ensureAudioCtx();
-    const decoded = await ctx.decodeAudioData((await fileOrBlob.arrayBuffer()).slice(0));
-    const n = decoded.length, mono = new Float32Array(n);
-    for (let c = 0; c < decoded.numberOfChannels; c++) { const ch = decoded.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += ch[i] / decoded.numberOfChannels; }
-    const raw = analyzeSpeech(mono, decoded.sampleRate);
-    const track = buildTrack(raw, { smooth: this.lipSyncSettings.smooth });
+  async speakAudioFile(f) {
+    this.interruptSpeech(); const ctx = await this._ensureAudioCtx();
+    const dec = await ctx.decodeAudioData((await f.arrayBuffer()).slice(0)), n = dec.length, mono = new Float32Array(n);
+    for (let c = 0; c < dec.numberOfChannels; c++) { const ch = dec.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += ch[i] / dec.numberOfChannels; }
+    const raw = analyzeSpeech(mono, dec.sampleRate), track = buildTrack(raw, { smooth: this.lipSyncSettings.smooth });
     const clip = await this._bakeCompositedClip({ track, duration: raw.duration + 0.3, fps: raw.duration > 40 ? 20 : 30, clipName: 'file_speech' });
     if (this._fileAudioUrl) URL.revokeObjectURL(this._fileAudioUrl);
-    this._fileAudioUrl = URL.createObjectURL(fileOrBlob);
-    const audio = new Audio(this._fileAudioUrl); audio.preload = 'auto'; this._fileAudio = audio;
-    this.isSpeaking = true; this._playClip(clip, { loop: false, startTime: 0 }); await audio.play();
+    this._fileAudioUrl = URL.createObjectURL(f); const a = new Audio(this._fileAudioUrl); this._fileAudio = a;
+    this.isSpeaking = true; this._playClip(clip, { loop: false, startTime: 0 }); await a.play();
   }
 
   update(dt, elapsed, studentHeadWorld = null) {
-    const safeDt = Math.min(dt, 0.05);
-    this.bodyClock += safeDt; this.blinkClock += safeDt;
+    const safeDt = Math.min(dt, 0.05); this.bodyClock += safeDt; this.blinkClock += safeDt;
     if (studentHeadWorld) this.studentHeadWorld.lerp(studentHeadWorld, 1 - Math.exp(-safeDt * 8));
-
-    if (this.focusMode !== 'student') {
-      this.focusTimer -= safeDt;
-      if (this.focusTimer <= 0) { this.focusMode = 'student'; this.gesture = 'relax'; this._clipRebuildNeeded = true; }
-    }
+    if (this.focusMode !== 'student') { this.focusTimer -= safeDt; if (this.focusTimer <= 0) { this.focusMode = 'student'; this.gesture = 'relax'; this._clipRebuildNeeded = true; } }
     if (this.focusMode === 'student' && !this.isWalking) this.faceToward(this.studentHeadWorld, false);
 
     if (this.isWalking && this.walkTarget) {
-      const toDest = this.walkTarget.clone().sub(this.root.position); toDest.y = 0;
-      const dist = toDest.length();
-      if (dist < 0.06) {
-        this.root.position.x = this.walkTarget.x; this.root.position.z = this.walkTarget.z;
-        this.walkTarget = null; this.isWalking = false;
-        if (this.walkEndLookAt) { this.faceToward(this.walkEndLookAt, false); this.walkEndLookAt = null; }
-      } else {
-        this.root.position.addScaledVector(toDest.normalize(), Math.min(dist, this.walkSpeed * safeDt));
-        this.targetYaw = Math.atan2(toDest.x, toDest.z) + THREE.MathUtils.degToRad(this.yawOffsetDeg);
-      }
+      const to = this.walkTarget.clone().sub(this.root.position); to.y = 0; const d = to.length();
+      if (d < 0.06) { this.root.position.x = this.walkTarget.x; this.root.position.z = this.walkTarget.z; this.walkTarget = null; this.isWalking = false; if (this.walkEndLookAt) this.faceToward(this.walkEndLookAt, false); this._clipRebuildNeeded = true; }
+      else { this.root.position.addScaledVector(to.normalize(), Math.min(d, this.walkSpeed * safeDt)); this.targetYaw = Math.atan2(to.x, to.z) + THREE.MathUtils.degToRad(this.yawOffsetDeg); }
     }
 
     let yawDiff = this.targetYaw - this.root.rotation.y;
-    while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
-    while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-    this.root.rotation.y += yawDiff * Math.min(1, safeDt * 6.0);
+    while (yawDiff > Math.PI) yawDiff -= Math.PI * 2; while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+    const prevTurn = Math.abs(this.turnRate) > 0.15;
+    this.turnRate = THREE.MathUtils.clamp(yawDiff * 1.8, -1, 1);
+    const nowTurn = Math.abs(this.turnRate) > 0.15;
+    if (nowTurn !== prevTurn && !this.isSpeaking) this._clipRebuildNeeded = true;
+    this.root.rotation.y += yawDiff * Math.min(1, safeDt * 4.5);
 
     if (this._fileAudio && this.vsplatModel) {
       if (this._fileAudio.ended) { this._fileAudio = null; this.isSpeaking = false; this.gesture = 'relax'; this._clipRebuildNeeded = true; }
@@ -1074,10 +819,8 @@ export class TeacherController {
 
     this._idleTimer -= safeDt;
     if (this._clipRebuildNeeded && !this.isSpeaking && !this._isRebuildingClip && this._idleTimer <= 0) {
-      this._idleTimer = 1.0;
-      this.refreshIdleClip().catch(e => this.onError(e));
+      this._idleTimer = 1.0; this.refreshIdleClip().catch(e => this.onError(e));
     }
-
     if (this.vsplatModel && !this.vsplatModel.paused) this.vsplatModel.update?.(safeDt);
     else if (this.skeletonProxy) this.skeletonProxy.position.y = Math.sin(elapsed * 2.1) * 0.008;
   }
