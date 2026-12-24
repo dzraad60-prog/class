@@ -82,7 +82,6 @@
 </head>
 <body>
   <canvas id="view"></canvas>
-  <audio id="remoteAudio" autoplay playsinline style="display:none"></audio>
   <div id="fatal"></div>
 
   <div id="hudBar">
@@ -125,9 +124,9 @@
     <label>Live Model &amp; Voice</label>
     <div class="row" style="margin-top:0">
       <select id="modelSelect">
-        <option value="gemini-live-duplex-1" selected>gemini-live-duplex-1 (WebRTC Full-Duplex ★)</option>
-        <option value="gemini-live-1">gemini-live-1 (WebRTC • Arabic/Darija + Tools)</option>
-        <option value="models/gemini-4-live">gemini-4-live (WebSocket Fallback)</option>
+        <option value="gemini-live-1">gemini-live-1 (Live Interactions • 70+ Lang + Tools)</option>
+        <option value="gemini-live-duplex-1" selected>gemini-live-duplex-1 (Full-Duplex • Natural Overlap)</option>
+        <option value="models/gemini-4-live">gemini-4-live (BidiGenerateContent Fallback)</option>
       </select>
       <select id="voiceSelect">
         <option value="Fola">Fola</option>
@@ -138,13 +137,13 @@
     </div>
 
     <label><input id="proactiveOn" type="checkbox" style="width:auto"> الأستاذ يبادر بالكلام إذا طال الصمت</label>
-    <label><input id="echoShieldOn" type="checkbox" checked style="width:auto"> حماية الصدى (في وضع WebSocket)</label>
+    <label><input id="echoShieldOn" type="checkbox" checked style="width:auto"> حماية الصدى مع المقاطعة الفورية (Barge-In)</label>
 
     <div class="row">
       <button id="askTextBtn" type="button">إرسال</button>
       <button id="resetDemoBtn" type="button">تنظيف المجسّمات</button>
     </div>
-    <input id="textPromptInput" type="text" style="margin-top:6px;direction:rtl" placeholder="اكتب للأستاذ (في Live 1 أو 4)...">
+    <input id="textPromptInput" type="text" style="margin-top:6px;direction:rtl" placeholder="اكتب للأستاذ بالدارجة أو العربية (في Live 1 / 4)...">
 
     <div id="transcriptBox">محادثة الدرس تظهر هنا (مع إشعارات أدوات الـ 3D)...</div>
 
@@ -248,7 +247,6 @@
     };
 
     const canvas = document.querySelector('#view');
-    const remoteAudioEl = document.querySelector('#remoteAudio');
     const statusEl = document.querySelector('#status');
     const errEl = document.querySelector('#err');
     const liveBadge = document.querySelector('#liveBadge');
@@ -330,7 +328,7 @@
       onObjectEvent: (evt, data) => {
         markStudentActive();
         if (!liveClient.isConnected() || liveClient.toolBusy || teacher.isAudioPlaying() || liveClient.isDuplex()) return;
-        if (evt === 'student_tap') liveClient.sendTextTurn(`[Student tapped ${data.object_id}] React briefly!`);
+        if (evt === 'student_tap') liveClient.sendTextTurn(`[التلميذ لمس ${data.object_id}] علّق عليه بجملة قصيرة!`);
       }
     });
     world.setupVRControllers(renderer);
@@ -344,7 +342,7 @@
     });
 
     // =========================================================================
-    // 3. STRICTLY VALID TOOL SCHEMAS (Lowercase JSON Schema for WebRTC Interactions!)
+    // 3. STRICTLY VALID FLAT TOOL SCHEMAS (No nested ARRAY-of-ARRAY 1007 errors!)
     // =========================================================================
     let currentLessonKey = 'phys_volume';
     let currentTopic = 'الفيزياء — قياس الحجوم والمادة وتحولاتها';
@@ -363,17 +361,18 @@
       currentTopic = sel.options[sel.selectedIndex]?.textContent || currentTopic;
       const glbList = world.getAvailableGlbModels();
       const glbHint = glbList.length
-        ? `Available 3D GLB files in models/: ${glbList.join(', ')}. Whenever a concept matches or relates to any of these, call create_3d_object with that concept name to spawn the real 3D model!`
+        ? `Available 3D GLB files in models/: ${glbList.join(', ')}. Pass matching concept in create_3d_object to spawn them directly.`
         : '';
 
       if (isDuplex) {
         return [
-          `You are a fun, energetic 1AM middle-school teacher in an interactive 3D VR classroom. Current lesson: ${currentTopic}.`,
+          `You are a cheerful Algerian teacher for a 1st-year middle school (1AM) child in a 3D classroom. Lesson: ${currentTopic}.`,
+          `ALWAYS speak simple Algerian Arabic (Darja), never English, unless the lesson is English or French.`,
           glbHint,
-          `CRITICAL RULES:`,
-          `1. Speak naturally in short 1-2 sentence bursts, never repeat yourself, and listen actively. Immediately spawn 3D objects using create_3d_object as soon as the conversation begins or any concept comes up!`,
-          `2. When calling create_3d_object, always pass "concept" (matching models/*.glb if available, or any cool English noun) AND a creative 6-10 part "parts" array so if no GLB file matches, it builds a vivid animated 3D model.`,
-          `3. Use teacher_interact(action="grab" or "point") to hold or point at objects, write_board (Arabic text for Arabic/science/math lessons, or English/French for language lessons), and modify_or_dissolve_3d(action="dissolve") to clear old props.`,
+          `Rules:`,
+          `1. One or two short sentences, then stop and listen. Never repeat yourself.`,
+          `2. Whenever you name a thing the child can see, or the child asks to see it, you MUST call create_3d_object (English concept, 3-6 simple parts). Never claim you showed something without calling the tool.`,
+          `3. Write key words on the board with write_board in Arabic.`,
           lessonsRawText ? '\n' + lessonsRawText.slice(0, 1000) : ''
         ].filter(Boolean).join('\n');
       }
@@ -383,8 +382,11 @@
         `الدرس الآن: ${currentTopic}.`,
         glbHint,
         `قواعد إلزامية:`,
-        `1. تكلم باللهجة الجزائرية البسيطة والمرحة في جملة أو جملتين فقط، وممنوع تكرار نفس الكلام!`,
-        `2. استدعِ الأدوات دائماً لشرح الدرس بالـ 3D: create_3d_object (مع concept + parts)، teacher_interact (grab/point)، write_board (بالعربية)، modify_or_dissolve_3d.`,
+        `1. تكلم باللهجة الجزائرية البسيطة والمرحة. كلامك قصير ومباشر (جملة أو جملتان فقط، وممنوع تكرار نفس الكلام!). بعد كلامك اسكت فوراً لتسمع التلميذ.`,
+        `2. استدعِ الأدوات أولاً ثم تكلم مرة واحدة باختصار.`,
+        `3. الكتابة على السبورة (write_board) باللغة العربية دائماً (ما عدا الإنجليزية/الفرنسية للمفردات الأجنبية).`,
+        `4. لإنشاء أي مجسم 3D، استعمل create_3d_object: مرّر concept بالإنجليزية (مثل "graduated_cylinder", "balance", "candle", "magnet", "tree", "volcano") مع مصفوفة parts مفصلة من 6 إلى 12 جزءاً.`,
+        `5. لا تكرر نفس المجسم مرتين! استعمل teacher_interact(action="grab" أو "point") لتمسك المجسمات أو تشير إليها بيدك، وذوّب القديمة بـ modify_or_dissolve_3d(action="dissolve").`,
         lessonsRawText ? '\n' + lessonsRawText.slice(0, 1200) : ''
       ].filter(Boolean).join('\n');
     }
@@ -392,17 +394,17 @@
     const TOOL_DECLARATIONS = [
       {
         name: 'create_3d_object',
-        description: 'Spawn a 3D object in front of the student. First checks models/*.glb matching concept; otherwise builds a multi-part animated 3D object from parts.',
+        description: 'إنشاء مجسم 3D جديد في القسم. يبحث أولاً في models/*.glb لـ concept، وإذا لم يجد ملفاً يركّب المجسم المبتكر من parts.',
         parameters: {
           type: 'OBJECT',
           properties: {
-            concept: { type: 'STRING', description: 'English concept keyword for GLB lookup, e.g.: balance, candle, magnet, graduated_cylinder, rock, plastic_water_bottle, ice_cube, ruler, protractor, compass, tree, volcano, atom' },
-            name: { type: 'STRING', description: 'Short display name' },
-            targetSize: { type: 'NUMBER', description: 'Size in meters (0.45 to 0.65)' },
-            spin: { type: 'BOOLEAN', description: 'Slowly rotate object' },
+            concept: { type: 'STRING', description: 'اسم المفهوم بالإنجليزية مثل: balance, candle, magnet, graduated_cylinder, rock, plastic_water_bottle, ice_cube, ruler, protractor, compass, tree, volcano, atom' },
+            name: { type: 'STRING', description: 'اسم قصير للمجسم' },
+            targetSize: { type: 'NUMBER', description: 'الحجم بالمتر (0.45 إلى 0.65)' },
+            spin: { type: 'BOOLEAN', description: 'تدوير مستمر بطيء' },
             parts: {
               type: 'ARRAY',
-              description: '6 to 10 geometric parts building the 3D object',
+              description: 'مصفوفة من 6 إلى 12 جزءاً هندسياً لتكوين الشكل',
               items: {
                 type: 'OBJECT',
                 properties: {
@@ -429,7 +431,7 @@
       },
       {
         name: 'create_liquid_container',
-        description: 'Create a transparent glass tank or graduated beaker filled with sloshing animated liquid.',
+        description: 'إنشاء وعاء زجاجي مملوء بسائل متموج وفقاعات يتفاعل مع الجاذبية والإمالة.',
         parameters: {
           type: 'OBJECT',
           properties: {
@@ -443,12 +445,12 @@
       },
       {
         name: 'create_cloth',
-        description: 'Create a simulated woven physics cloth.',
+        description: 'إنشاء قطعة قماش منسوجة تتفاعل مع الرياح والجاذبية واللمس.',
         parameters: { type: 'OBJECT', properties: { color: { type: 'STRING' } } }
       },
       {
         name: 'modify_or_dissolve_3d',
-        description: 'Resize, fill liquid, explode parts, enable gravity, spin, or dissolve/remove an object.',
+        description: 'تعديل أو تكبير أو تفكيك أو ملء سائل أو تشغيل الجاذبية أو تذويب وحذف مجسم موجود.',
         parameters: {
           type: 'OBJECT',
           properties: {
@@ -462,7 +464,7 @@
       },
       {
         name: 'teacher_interact',
-        description: 'Have the teacher grab an object, point at it, release it, or walk to board/center/desk.',
+        description: 'تحريك الأستاذ ليمسك مجسماً بيده (grab) أو يشير إليه (point) أو يتركه (release) أو يمشي (walk).',
         parameters: {
           type: 'OBJECT',
           properties: {
@@ -476,7 +478,7 @@
       },
       {
         name: 'write_board',
-        description: 'Write lesson title, bullet lines, or a formula on the classroom smartboard.',
+        description: 'الكتابة على السبورة الذكية بالعربية فقط.',
         parameters: {
           type: 'OBJECT',
           properties: {
@@ -491,12 +493,13 @@
       },
       {
         name: 'draw_air_curve',
-        description: 'Draw a glowing 3D curve in the air.',
+        description: 'رسم خط أو منحنى مضيء ثلاثي الأبعاد في الهواء تتبعه يد الأستاذ.',
         parameters: {
           type: 'OBJECT',
           properties: {
             points: {
               type: 'ARRAY',
+              description: 'نقاط المسار حول [0.05, 1.3, -1.0]',
               items: {
                 type: 'OBJECT',
                 properties: { x: { type: 'NUMBER' }, y: { type: 'NUMBER' }, z: { type: 'NUMBER' } },
@@ -510,7 +513,7 @@
       },
       {
         name: 'move_teacher',
-        description: 'Move teacher or change gesture.',
+        description: 'تحريك الأستاذ في القسم أو تغيير وضعية يديه.',
         parameters: {
           type: 'OBJECT',
           properties: {
@@ -521,22 +524,12 @@
       }
     ];
 
-    function toLowercaseSchema(node) {
-      if (Array.isArray(node)) return node.map(toLowercaseSchema);
-      if (!node || typeof node !== 'object') return node;
-      const out = {};
-      for (const [k, v] of Object.entries(node)) {
-        out[k] = (k === 'type' && typeof v === 'string') ? v.toLowerCase() : toLowercaseSchema(v);
-      }
-      return out;
-    }
-
     const BIDI_TOOLS = [{ functionDeclarations: TOOL_DECLARATIONS }];
     const INTERACTIONS_TOOLS = TOOL_DECLARATIONS.map(d => ({
       type: 'function',
       name: d.name,
       description: d.description,
-      parameters: toLowercaseSchema(d.parameters)
+      parameters: d.parameters
     }));
 
     const looksMostlyEnglish = txt => {
@@ -554,7 +547,9 @@
             const handPos = teacher.getHandWorldPosition('right');
             const normParts = Array.isArray(args.parts) ? args.parts.map(p => {
               if (!p || typeof p !== 'object') return p;
-              if ((p.spin_y || p.orbit) && !p.anim) return { ...p, anim: { spin_y: p.spin_y, orbit: p.orbit } };
+              if ((p.spin_y || p.orbit) && !p.anim) {
+                return { ...p, anim: { spin_y: p.spin_y, orbit: p.orbit } };
+              }
               return p;
             }) : args.parts;
             const rec = await world.spawnObject({
@@ -602,7 +597,7 @@
           }
           case 'modify_or_dissolve_3d': {
             const id = args.object_id || lastObjectId;
-            if (!id) return { ok: false, error: 'No active object found.' };
+            if (!id) return { ok: false, error: 'لا يوجد مجسم نشط لتعديله.' };
             if (args.action === 'dissolve') {
               if (teacher.heldObject?.id === id) world.teacherDropObject(id, teacher, false);
               const ok = world.removeObject(id, true);
@@ -634,7 +629,7 @@
               const ok = world.teacherDropObject(id, teacher, true);
               return { ok, released: id || 'held' };
             }
-            if (!id || !world.getObject(id)) return { ok: false, error: 'Object not found.' };
+            if (!id || !world.getObject(id)) return { ok: false, error: 'المجسم غير موجود حالياً.' };
             if (act === 'grab') {
               const ok = world.teacherGrabObject(id, teacher, args.hand || 'right');
               return { ok, grabbed: id };
@@ -644,9 +639,9 @@
             return { ok: true, pointing_at: id };
           }
           case 'write_board': {
-            const isForeignLesson = currentLessonKey === 'eng_1ms' || currentLessonKey === 'fr_1am' || liveClient.isDuplex();
+            const isForeignLesson = currentLessonKey === 'eng_1ms' || currentLessonKey === 'fr_1am';
             if (!isForeignLesson && (looksMostlyEnglish(args.formula) || looksMostlyEnglish(args.subtitle) || looksMostlyEnglish(args.title))) {
-              return { ok: false, error: 'Please write on the board in Arabic.' };
+              return { ok: false, error: 'ممنوع الكتابة بالإنجليزية! أعد استدعاء write_board باللغة العربية فقط.' };
             }
             world.setSmartboardVisible(true);
             if (args.mode === 'clear') world.smartboard.clear(args.title || 'السبورة الذكية', args.lines || []);
@@ -679,7 +674,7 @@
     }
 
     // =========================================================================
-    // 4. WEBRTC LIVE INTERACTIONS (DUPLEX 1 & LIVE 1) + BIDI WEBSOCKET FALLBACK
+    // 4. UNIFIED GEMINI LIVE SESSION (Live Interactions API + BidiGenerateContent)
     // =========================================================================
     function base64ToFloat32PCM16(b64) {
       const binStr = atob(b64), bytes = new Uint8Array(binStr.length);
@@ -701,70 +696,64 @@
       return btoa(bin);
     }
 
+    const part = (shape, size, color, pos = [0, 0, 0], rot = [0, 0, 0]) => ({ shape, size, color, pos, rot });
+    const VISUALS = [
+      { concept: 'candle', re: /شمعة|candle|bougie/, parts: [part('cylinder', [0.08, 0.08, 0.35], '#f5e6c8'), part('cylinder', [0.008, 0.008, 0.05], '#222222', [0, 0.2, 0]), part('cone', [0.035, 0.1], '#ff9a1f', [0, 0.27, 0])] },
+      { concept: 'magnet', re: /مغناطيس|magnet|aimant/, parts: [part('box', [0.09, 0.3, 0.09], '#d62828', [-0.1, 0, 0]), part('box', [0.09, 0.3, 0.09], '#1d4ed8', [0.1, 0, 0]), part('box', [0.29, 0.09, 0.09], '#888888', [0, -0.19, 0])] },
+      { concept: 'tree', re: /شجرة|\btree\b|arbre/, parts: [part('cylinder', [0.04, 0.06, 0.3], '#7a4a22'), part('sphere', [0.18], '#2f9e44', [0, 0.27, 0]), part('sphere', [0.12], '#40c057', [0.13, 0.2, 0])] },
+      { concept: 'volcano', re: /بركان|volcano|volcan/, parts: [part('cylinder', [0.08, 0.3, 0.3], '#5c4033'), part('cylinder', [0.075, 0.075, 0.03], '#ff4d00', [0, 0.16, 0]), part('sphere', [0.04], '#ff9a1f', [0.02, 0.24, 0])] },
+      { concept: 'ice_cube', re: /ثلج|جليد|\bice\b|glaçon/, parts: [part('rounded_box', [0.28, 0.28, 0.28], '#bde7ff')] },
+      { concept: 'atom', re: /ذرة|الذرّة|\batom/, parts: [part('sphere', [0.07], '#e03131'), part('torus', [0.22, 0.006], '#74c0fc'), part('torus', [0.22, 0.006], '#74c0fc', [0, 0, 0], [90, 0, 0]), part('sphere', [0.025], '#ffd43b', [0.22, 0, 0])] }
+    ];
+
     class GeminiLiveSession {
       constructor() {
-        this.ws = null;
-        this.pc = null;
-        this.dc = null;
-        this.setupDone = false;
-        this.speechSessionId = 0;
-        this.micStream = null;
-        this.micCtx = null;
-        this.micNode = null;
-        this.micEnabled = false;
+        this.ws = null; this.setupDone = false; this.speechSessionId = 0;
+        this.micStream = null; this.micCtx = null; this.micNode = null; this.micEnabled = false;
         this.awaitingTurnResponse = false;
         this.toolBusy = false;
-        this.mode = 'webrtc'; // 'webrtc' | 'bidi'
-        this.modelId = 'gemini-live-duplex-1';
+        this.mode = 'interactions'; // 'interactions' | 'bidi'
+        this.modelId = 'gemini-live-1';
         this.interactionId = null;
+        this.keepaliveTimer = null;
         this.transcripts = new Map();
-        this.remoteAnalyser = null;
-        this.remoteBuf = null;
-        this.remoteCtx = null;
-        this.remoteQuietFrames = 0;
+        this.lastAudioPacketSentMs = 0;
+        this.queue = Promise.resolve(); this.epoch = 0; this.lastToolMs = 0; this.shown = new Map();
       }
 
       isDuplex() { return this.modelId === 'gemini-live-duplex-1'; }
-      isConnected() {
-        if (this.mode === 'webrtc') return !!(this.pc && this.dc && this.dc.readyState === 'open' && this.setupDone);
-        return !!(this.ws && this.ws.readyState === WebSocket.OPEN && this.setupDone);
-      }
+      isConnected() { return !!(this.ws && this.ws.readyState === WebSocket.OPEN && this.setupDone); }
 
       async connect({ proxyWsUrl, apiKey, model, voice, systemInstruction }) {
         this.disconnect();
         this.modelId = model.replace(/^models\//, '');
-        const useWebRTC = !proxyWsUrl && (this.modelId === 'gemini-live-duplex-1' || this.modelId === 'gemini-live-1');
-        this.mode = useWebRTC ? 'webrtc' : 'bidi';
+        const useInteractions = !proxyWsUrl && (this.modelId === 'gemini-live-1' || this.modelId === 'gemini-live-duplex-1');
+        this.mode = useInteractions ? 'interactions' : 'bidi';
 
         if (!proxyWsUrl && !apiKey) throw new Error('أدخل Gemini API Key أو Proxy URL في Tools واضغط حفظ.');
         say(`جاري الاتصال بـ ${this.modelId}...`);
 
-        if (this.mode === 'webrtc') {
-          await this._connectWebRTC({ apiKey, model: this.modelId, voice, systemInstruction });
+        if (this.mode === 'interactions') {
+          await this._connectLiveInteractions({ apiKey, model: this.modelId, voice, systemInstruction });
         } else {
           await this._connectBidi({ proxyWsUrl, apiKey, model, voice, systemInstruction });
-          if (!this.micEnabled) {
-            try {
-              const ok = await this.toggleMic();
-              const btn = document.querySelector('#micToggleBtn');
-              btn.classList.toggle('active', ok);
-              btn.textContent = ok ? '🎙 Mic: Live' : '🎙 Mic: Off';
-            } catch {}
+        }
+
+        // Start mic automatically so student can talk right away!
+        if (!this.micEnabled) {
+          try {
+            const ok = await this.toggleMic();
+            const btn = document.querySelector('#micToggleBtn');
+            btn.classList.toggle('active', ok);
+            btn.textContent = ok ? '🎙 Mic: Live' : '🎙 Mic: Off';
+          } catch (e) {
+            say('متصل (اضغط Mic لتفعيل الميكروفون)');
           }
         }
       }
 
-      async _connectWebRTC({ apiKey, model, voice, systemInstruction }) {
+      async _connectLiveInteractions({ apiKey, model, voice, systemInstruction }) {
         const isDuplex = model === 'gemini-live-duplex-1';
-
-        // 1. Capture microphone stream first (WebRTC handles Opus, AEC, noise suppression natively!)
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
-        });
-        this.micStream = stream;
-        this.micEnabled = true;
-
-        // 2. Create Interaction session
         const body = {
           model,
           store: false,
@@ -774,16 +763,23 @@
             thinking_level: isDuplex ? 'low' : 'minimal',
             speech_config: [{
               voice: voice || 'Fola',
-              language: isDuplex ? 'en-US' : 'ar-XA'
-            }]
+              language: isDuplex ? 'ar' : 'ar-XA'
+            }],
+            audio_config: { input_stream: 'audio/pcm;rate=16000' }
           }
         };
 
-        const createRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        let createRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify(body)
         });
+        if (!createRes.ok && createRes.status === 400 && isDuplex) {
+          delete body.generation_config.speech_config[0].language;
+          createRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body: JSON.stringify(body)
+          });
+        }
         if (!createRes.ok) {
           const errTxt = await createRes.text();
           throw new Error(`Interaction create failed (${createRes.status}): ${errTxt}`);
@@ -791,7 +787,6 @@
         const created = await createRes.json();
         this.interactionId = created.id;
 
-        // 3. Mint ephemeral auth_token
         const tokRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/interactions/${encodeURIComponent(this.interactionId)}/auth_tokens`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -801,113 +796,49 @@
           const errTxt = await tokRes.text();
           throw new Error(`Auth token failed (${tokRes.status}): ${errTxt}`);
         }
-        const { auth_token: authToken } = await tokRes.json();
+        const tokData = await tokRes.json();
+        const authToken = tokData.auth_token;
 
-        // 4. Negotiate RTCPeerConnection + "events" DataChannel
-        const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-        this.pc = pc;
-        for (const track of stream.getAudioTracks()) pc.addTrack(track, stream);
-
-        const dc = pc.createDataChannel('events');
-        this.dc = dc;
-
-        const wireChannel = ch => {
-          ch.onmessage = async ev => {
+        const wsUrl = `wss://generativelanguage.googleapis.com/v1beta/interactions/live?auth_token=${encodeURIComponent(authToken)}`;
+        await new Promise((resolve, reject) => {
+          const ws = new WebSocket(wsUrl);
+          this.ws = ws;
+          ws.onopen = () => {
+            ws.send(JSON.stringify({ event_type: 'interaction.connect', id: this.interactionId }));
+          };
+          ws.onerror = () => reject(new Error('Live Interactions WebSocket error.'));
+          ws.onclose = ev => {
+            this._onWsClose(ev);
+          };
+          ws.onmessage = async ev => {
             let msg;
             try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch { return; }
-            await this._handleInteractionsEvent(msg);
-          };
-          ch.onclose = () => {
-            if (this.setupDone) {
-              this.setupDone = false;
-              this._updateDisconnectedUI('WebRTC closed.');
+            if (msg.event_type === 'interaction.connected') {
+              this.setupDone = true;
+              this._onConnected();
+              // Continuous zero-PCM keepalive every 100ms when mic isn't sending (vital for Duplex 1!)
+              const zeroB64 = float32ToBase64PCM16(new Float32Array(1600), 16000, 16000);
+              this.keepaliveTimer = setInterval(() => {
+                if (!this.isConnected()) return;
+                if (performance.now() - this.lastAudioPacketSentMs > 400) {
+                  this._sendAudioAppend(zeroB64);
+                }
+              }, 100);
+              resolve();
+              return;
             }
-          };
-        };
-        wireChannel(dc);
-        pc.ondatachannel = ev => { if (ev.channel) wireChannel(ev.channel); };
-
-        pc.ontrack = ev => {
-          const remoteStream = ev.streams?.[0] || new MediaStream([ev.track]);
-          remoteAudioEl.srcObject = remoteStream;
-          remoteAudioEl.play().catch(() => {});
-
-          // Passive AnalyserNode (NOT connected to destination!) to drive mouth/gestures at 60fps with ZERO lag
-          try {
-            if (!this.remoteCtx || this.remoteCtx.state === 'closed') {
-              this.remoteCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (msg.event_type === 'error') {
+              const eMsg = msg.error?.message || JSON.stringify(msg.error || msg);
+              appendTranscript('System', `[API Error: ${eMsg}]`, true);
+              if (!this.setupDone) reject(new Error(eMsg));
+              return;
             }
-            if (this.remoteCtx.state === 'suspended') this.remoteCtx.resume();
-            const src = this.remoteCtx.createMediaStreamSource(remoteStream);
-            const an = this.remoteCtx.createAnalyser();
-            an.fftSize = 256;
-            src.connect(an);
-            this.remoteAnalyser = an;
-            this.remoteBuf = new Float32Array(an.fftSize);
-          } catch {}
-        };
-
-        pc.onconnectionstatechange = () => {
-          if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
-            this.setupDone = false;
-            this._updateDisconnectedUI(`WebRTC ${pc.connectionState}`);
-          }
-        };
-
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-
-        await new Promise(resolve => {
-          if (pc.iceGatheringState === 'complete') return resolve();
-          const t = setTimeout(resolve, 1000);
-          pc.addEventListener('icegatheringstatechange', () => {
-            if (pc.iceGatheringState === 'complete') { clearTimeout(t); resolve(); }
-          });
+            this._dispatch(msg);
+          };
         });
-
-        const rtcRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/interactions/${encodeURIComponent(this.interactionId)}:webrtc?auth_token=${encodeURIComponent(authToken)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ offer_sdp: pc.localDescription.sdp })
-        });
-        if (!rtcRes.ok) {
-          const errTxt = await rtcRes.text();
-          throw new Error(`WebRTC SDP failed (${rtcRes.status}): ${errTxt}`);
-        }
-        const { answer_sdp: answerSdp } = await rtcRes.json();
-        await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
-
-        await new Promise((resolve, reject) => {
-          if (dc.readyState === 'open') return resolve();
-          const t = setTimeout(() => reject(new Error('DataChannel open timeout')), 9000);
-          dc.addEventListener('open', () => { clearTimeout(t); resolve(); }, { once: true });
-          dc.addEventListener('error', () => { clearTimeout(t); reject(new Error('DataChannel error')); }, { once: true });
-        });
-
-        this.setupDone = true;
-        this._onConnected();
-
-        const btn = document.querySelector('#micToggleBtn');
-        btn.classList.add('active');
-        btn.textContent = '🎙 Mic: Live';
 
         if (!isDuplex) {
-          this.sendTextTurn(`رحّب بالتلميذ بالدارجة في جملة قصيرة، اكتب عنوان درس (${currentTopic}) بالعربية بـ write_board، واعرض مجسماً بـ create_3d_object ثم اسأل سؤالاً سهلاً!`);
-        }
-      }
-
-      updateWebRtcMeter() {
-        if (!this.remoteAnalyser || !this.remoteBuf || this.mode !== 'webrtc') return;
-        this.remoteAnalyser.getFloatTimeDomainData(this.remoteBuf);
-        let sq = 0;
-        for (let i = 0; i < this.remoteBuf.length; i += 2) sq += this.remoteBuf[i] * this.remoteBuf[i];
-        const rms = Math.sqrt(sq / (this.remoteBuf.length / 2));
-        if (rms > 0.015) {
-          this.remoteQuietFrames = 0;
-          teacher.setWebRtcSpeaking(true);
-        } else {
-          this.remoteQuietFrames++;
-          if (this.remoteQuietFrames > 20) teacher.setWebRtcSpeaking(false);
+          this.sendTextTurn(`رحّب بالتلميذ بالدارجة في جملة قصيرة، اكتب عنوان درس (${currentTopic}) بالعربية على السبورة بـ write_board، واعرض مجسماً بـ create_3d_object ثم اسأل سؤالاً سهلاً!`);
         }
       }
 
@@ -933,12 +864,7 @@
             }));
           };
           ws.onerror = () => reject(new Error('Bidi WebSocket connection failed.'));
-          ws.onclose = ev => {
-            this.setupDone = false;
-            const reason = ev.reason ? ` (${ev.reason})` : '';
-            this._updateDisconnectedUI(ev.code !== 1000 ? `انقطع [${ev.code}]${reason}` : 'تم قطع الاتصال.');
-            if (ev.code !== 1000) appendTranscript('System', `[WS Close ${ev.code}${reason}]`, true);
-          };
+          ws.onclose = ev => this._onWsClose(ev);
           ws.onmessage = async ev => {
             let msg;
             try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch { return; }
@@ -948,7 +874,12 @@
               resolve();
               return;
             }
-            await this._handleBidiMessage(msg);
+            if (msg.serverContent?.interrupted) { this.epoch++; teacher.interruptSpeech(); }
+            if (msg.toolCall) { this._handleBidiMessage({ toolCall: msg.toolCall }); }
+            if (msg.serverContent) {
+              const ep = this.epoch, sc = { ...msg.serverContent, interrupted: false };
+              this.queue = this.queue.then(() => ep === this.epoch && this._handleBidiMessage({ serverContent: sc })).catch(console.error);
+            }
           };
         });
 
@@ -963,26 +894,33 @@
         document.querySelector('#connectLiveBtn').classList.add('active');
         document.querySelector('#connectLiveBtn').textContent = `Live: ${this.modelId}`;
         say(`متصل (${this.modelId}) — تكلم الآن!`);
+        if (this.isDuplex()) executeTeacherAction('write_board', { mode: 'write', title: currentTopic, lines: ['قل: سلام أستاذ!'] });
       }
 
-      _updateDisconnectedUI(msg) {
-        this.awaitingTurnResponse = false; this.toolBusy = false;
-        teacher.setWebRtcSpeaking(false);
+      _onWsClose(ev) {
+        if (this.keepaliveTimer) { clearInterval(this.keepaliveTimer); this.keepaliveTimer = null; }
+        this.setupDone = false; this.awaitingTurnResponse = false; this.toolBusy = false;
         document.querySelector('#connectLiveBtn').classList.remove('active');
         document.querySelector('#connectLiveBtn').textContent = 'Connect Teacher AI';
-        if (msg) say(msg);
+        if (ev.code !== 1000) {
+          const reason = ev.reason ? ` (${ev.reason})` : '';
+          say(`انقطع الاتصال [${ev.code}]${reason}`);
+          appendTranscript('System', `[WS Close ${ev.code}${reason}]`, true);
+        }
+      }
+
+      _dispatch(ev) {
+        const et = ev.event_type;
+        if (et === 'output.interrupted') { this.epoch++; this._handleInteractionsEvent(ev); return; }
+        if (et === 'function_call') { this.lastToolMs = performance.now(); this._handleInteractionsEvent(ev).catch(console.error); return; }
+        const ep = this.epoch;
+        this.queue = this.queue.then(() => (et !== 'output.audio.append' || ep === this.epoch) && this._handleInteractionsEvent(ev)).catch(console.error);
       }
 
       async _handleInteractionsEvent(ev) {
         const et = ev.event_type;
-        if (et === 'error') {
-          const eMsg = ev.error?.message || JSON.stringify(ev.error || ev);
-          appendTranscript('System', `[API Error: ${eMsg}]`, true);
-          say('Error: ' + eMsg);
-          return;
-        }
         if (et === 'output.interrupted') {
-          teacher.setWebRtcSpeaking(false);
+          teacher.interruptSpeech();
           this.awaitingTurnResponse = false;
           markStudentActive();
           return;
@@ -1002,13 +940,27 @@
           const tr = this.transcripts.get(ev.transcript_id);
           if (tr && tr.parts.length) {
             appendTranscript(tr.source === 'user' ? 'التلميذ' : 'الأستاذ', tr.parts.join(''));
+            if (this.isDuplex()) this._ensureVisual(tr.parts.join(''));
           }
           this.transcripts.delete(ev.transcript_id);
           return;
         }
+        if (et === 'output.audio.append' && ev.data) {
+          if (!teacher.isSpeaking) {
+            this.speechSessionId = await teacher.startStreamingSpeech(24000);
+            if (teacher.focusMode === 'student') teacher.faceToward(camera.position, false);
+          }
+          await teacher.pushSpeechChunk(base64ToFloat32PCM16(ev.data), this.speechSessionId);
+          const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
+          echoShieldUntilMs = performance.now() + remMs + 500;
+          return;
+        }
         if (et === 'interaction.status_update' && ev.status === 'idle') {
+          await teacher.finishStreamingSpeech(this.speechSessionId);
           this.awaitingTurnResponse = false;
-          lastTeacherEndMs = performance.now();
+          const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
+          lastTeacherEndMs = performance.now() + remMs;
+          echoShieldUntilMs = performance.now() + remMs + 550;
           return;
         }
         if (et === 'function_call') {
@@ -1016,9 +968,9 @@
           lastTeacherEndMs = performance.now();
           try {
             const result = await executeTeacherAction(ev.name, ev.arguments || ev.args || {});
-            if (this.dc && this.dc.readyState === 'open') {
+            if (this.isConnected()) {
               this.awaitingTurnResponse = true;
-              this.dc.send(JSON.stringify({
+              this.ws.send(JSON.stringify({
                 event_type: 'function_result',
                 call_id: ev.call_id,
                 name: ev.name,
@@ -1085,33 +1037,72 @@
         }
       }
 
+      _ensureVisual(text) {
+        const said = performance.now();
+        const low = text.toLowerCase();
+        let hit = VISUALS.find(v => v.re.test(low));
+        if (!hit) {
+          const glb = world.getAvailableGlbModels().map(n => n.replace(/\.glb$/i, '')).find(n => low.includes(n.replace(/_/g, ' ').toLowerCase()));
+          if (glb) hit = { concept: glb, parts: [] };
+        }
+        if (!hit || said - (this.shown.get(hit.concept) ?? -1e9) < 60000) return;
+        setTimeout(() => {
+          if (!this.isConnected() || this.lastToolMs > said - 1500) return;
+          if (said - (this.shown.get(hit.concept) ?? -1e9) < 60000) return;
+          this.shown.set(hit.concept, said);
+          executeTeacherAction('create_3d_object', { concept: hit.concept, name: hit.concept, parts: hit.parts, targetSize: 0.5 });
+        }, 2500);
+      }
+
+      _sendAudioAppend(b64) {
+        if (!this.isConnected()) return;
+        this.lastAudioPacketSentMs = performance.now();
+        if (this.mode === 'interactions') {
+          this.ws.send(JSON.stringify({ event_type: 'input.audio.append', data: b64 }));
+        } else {
+          this.ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: b64 } } }));
+        }
+      }
+
       sendTextTurn(text) {
-        if (!this.isConnected() || !text || this.isDuplex()) return;
+        if (!this.isConnected() || !text) return;
+        if (this.isDuplex()) return; // Duplex 1 is audio+video only (no mid-session text turns)
         this.awaitingTurnResponse = true;
-        if (this.mode === 'webrtc') {
-          this.dc.send(JSON.stringify({ event_type: 'input', content: [{ type: 'text', text }] }));
+        if (this.mode === 'interactions') {
+          this.ws.send(JSON.stringify({ event_type: 'input', content: [{ type: 'text', text }] }));
         } else {
           this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } }));
         }
       }
 
       async toggleMic() {
-        if (this.mode === 'webrtc' && this.micStream) {
-          this.micEnabled = !this.micEnabled;
-          for (const t of this.micStream.getAudioTracks()) t.enabled = this.micEnabled;
-          return this.micEnabled;
-        }
         if (this.micEnabled) { this.stopMic(); return false; }
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
         const source = ctx.createMediaStreamSource(stream);
-        const proc = ctx.createScriptProcessor(2048, 1, 1);
+        await ctx.resume();
+        const code = `registerProcessor('mic', class extends AudioWorkletProcessor {
+          constructor() { super(); this.b = new Float32Array(2048); this.n = 0; }
+          process(inputs) {
+            const c = inputs[0][0];
+            if (c) { this.b.set(c, this.n); this.n += c.length; if (this.n >= 2048) { this.port.postMessage(this.b.slice()); this.n = 0; } }
+            return true;
+          }
+        });`;
+        const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+        await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+        const proc = new AudioWorkletNode(ctx, 'mic');
         let bargeInStreak = 0;
+        let zeroPacketB64 = null;
 
-        proc.onaudioprocess = ev => {
-          if (!this.isConnected() || !this.micEnabled || this.mode !== 'bidi') return;
+        proc.port.onmessage = ev => {
+          if (!this.isConnected() || !this.micEnabled) return;
           const now = performance.now();
-          const samples = ev.inputBuffer.getChannelData(0);
+          const samples = ev.data;
+          if (this.isDuplex()) {
+            this._sendAudioAppend(float32ToBase64PCM16(samples, ctx.sampleRate, 16000));
+            return;
+          }
           let sq = 0;
           for (let i = 0; i < samples.length; i += 4) sq += samples[i] * samples[i];
           const rms = Math.sqrt(sq / (samples.length / 4));
@@ -1120,7 +1111,8 @@
           const teacherTalking = teacher.isAudioPlaying() || now < echoShieldUntilMs;
 
           if (teacherTalking) {
-            if (rms > (shieldEnabled ? 0.035 : 0.015)) {
+            const bargeThreshold = shieldEnabled ? 0.035 : 0.015;
+            if (rms > bargeThreshold) {
               bargeInStreak++;
               if (!shieldEnabled || bargeInStreak >= 2) {
                 teacher.interruptSpeech();
@@ -1128,21 +1120,22 @@
                 this.awaitingTurnResponse = false;
                 bargeInStreak = 0;
                 markStudentActive();
-                this.ws.send(JSON.stringify({
-                  realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: float32ToBase64PCM16(samples, ctx.sampleRate, 16000) } }
-                }));
+                this._sendAudioAppend(float32ToBase64PCM16(samples, ctx.sampleRate, 16000));
               }
             } else {
               bargeInStreak = 0;
+              if (this.isDuplex()) {
+                if (!zeroPacketB64) zeroPacketB64 = float32ToBase64PCM16(new Float32Array(samples.length), ctx.sampleRate, 16000);
+                this._sendAudioAppend(zeroPacketB64);
+              }
             }
             return;
           }
 
           bargeInStreak = 0;
           if (rms > 0.012) markStudentActive();
-          this.ws.send(JSON.stringify({
-            realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: float32ToBase64PCM16(samples, ctx.sampleRate, 16000) } }
-          }));
+          // Stream continuous mic PCM whenever teacher is NOT speaking so quiet voices are NEVER dropped!
+          this._sendAudioAppend(float32ToBase64PCM16(samples, ctx.sampleRate, 16000));
         };
         source.connect(proc); proc.connect(ctx.destination);
         this.micStream = stream; this.micCtx = ctx; this.micNode = proc; this.micEnabled = true;
@@ -1158,19 +1151,16 @@
 
       disconnect() {
         this.stopMic();
-        teacher.setWebRtcSpeaking(false);
-        this.remoteAnalyser = null; this.remoteBuf = null;
-        if (this.remoteCtx) { this.remoteCtx.close().catch(() => {}); this.remoteCtx = null; }
-        if (remoteAudioEl.srcObject) remoteAudioEl.srcObject = null;
-        if (this.dc) {
+        if (this.keepaliveTimer) { clearInterval(this.keepaliveTimer); this.keepaliveTimer = null; }
+        if (this.ws) {
           try {
-            if (this.dc.readyState === 'open') this.dc.send(JSON.stringify({ event_type: 'interaction.complete' }));
-            this.dc.close();
+            if (this.mode === 'interactions' && this.ws.readyState === WebSocket.OPEN) {
+              this.ws.send(JSON.stringify({ event_type: 'interaction.complete' }));
+            }
+            this.ws.close(1000);
           } catch {}
-          this.dc = null;
+          this.ws = null;
         }
-        if (this.pc) { try { this.pc.close(); } catch {} this.pc = null; }
-        if (this.ws) { try { this.ws.close(1000); } catch {} this.ws = null; }
         this.setupDone = false; this.awaitingTurnResponse = false; this.interactionId = null;
       }
     }
@@ -1185,7 +1175,7 @@
       if (now - quietSince >= waitMs) {
         silenceNudgeCount++;
         lastTeacherEndMs = now;
-        liveClient.sendTextTurn(`[صمت] التلميذ ساكت. بدون تكرار، اقترح فكرة جديدة عبر create_3d_object واسأل سؤالاً قصيراً!`);
+        liveClient.sendTextTurn(`[صمت] التلميذ ساكت. بدون تكرار ما قلته سابقاً، اقترح فكرة جديدة عبر create_3d_object واسأل سؤالاً واحداً قصيراً!`);
       }
     }, 2500);
 
@@ -1273,7 +1263,7 @@
     document.querySelector('#stopSpeechHudBtn').onclick = () => {
       teacher.interruptSpeech();
       echoShieldUntilMs = 0;
-      say('تم إيقاف كلام الأستاذ!');
+      say('تم إيقاف كلام الأستاذ — تكلم الآن!');
     };
 
     document.querySelector('#enterVRBtn').onclick = async () => {
@@ -1312,7 +1302,7 @@
       const inp = document.querySelector('#textPromptInput'), txt = inp.value.trim();
       if (!txt) return;
       if (!liveClient.isConnected()) return fail(new Error('Connect Teacher AI first.'));
-      if (liveClient.isDuplex()) return fail(new Error('Duplex 1 is voice-only (no text input). Just talk!'));
+      if (liveClient.isDuplex()) return fail(new Error('Duplex 1 is voice-only (no text input). Use Mic!'));
       markStudentActive(); appendTranscript('التلميذ', txt); liveClient.sendTextTurn(txt); inp.value = '';
     };
     document.querySelector('#askTextBtn').onclick = sendTextFromUI;
@@ -1416,7 +1406,6 @@
       const dt = Math.min((now - prev) / 1000, 0.06); prev = now; elapsed += dt;
       if (!renderer.xr.isPresenting) controls.update();
       if (spark) spark.preUpdate = !renderer.xr.isPresenting;
-      liveClient.updateWebRtcMeter();
       camera.getWorldPosition(_camPos);
       teacher.update(dt, elapsed, _camPos);
       world.update(dt, elapsed);
