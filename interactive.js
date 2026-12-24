@@ -1,17 +1,15 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   MaterialLibrary,
-  createWaterContainer,
+  createLiquidVessel,
   createClothObject,
   AirDrawingSystem,
-  compileBlueprint
+  compileDynamicObject
 } from './generating.js';
 
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
 const _qA = new THREE.Quaternion();
-const _box = new THREE.Box3();
 
 const isArabicText = txt => /[\u0600-\u06FF]/.test(String(txt || ''));
 const AR_FONT = '"Cairo", "Noto Sans Arabic", Tahoma, system-ui, sans-serif';
@@ -57,11 +55,19 @@ export class SmartBoard {
   _drawBg(title) {
     const { ctx, canvas } = this;
     const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-    grad.addColorStop(0, '#12332a'); grad.addColorStop(1, '#0c241e');
-    ctx.fillStyle = grad; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1;
-    for (let x = 0; x < canvas.width; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
-    for (let y = 0; y < canvas.height; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
+    grad.addColorStop(0, '#12332a');
+    grad.addColorStop(1, '#0c241e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < canvas.width; x += 48) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+    }
+    for (let y = 0; y < canvas.height; y += 48) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+    }
 
     const rtl = isArabicText(title);
     ctx.direction = rtl ? 'rtl' : 'ltr';
@@ -70,7 +76,9 @@ export class SmartBoard {
     ctx.fillStyle = '#9be8d0';
     ctx.font = `bold 38px ${AR_FONT}`;
     ctx.fillText(title || 'السبورة الذكية', rtl ? canvas.width - 42 : 42, 26);
-    ctx.strokeStyle = 'rgba(155, 232, 208, 0.42)'; ctx.lineWidth = 3;
+
+    ctx.strokeStyle = 'rgba(155, 232, 208, 0.42)';
+    ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(38, 82); ctx.lineTo(canvas.width - 38, 82); ctx.stroke();
   }
 
@@ -78,9 +86,12 @@ export class SmartBoard {
     this._drawBg(title);
     const { ctx, canvas } = this;
     lines.slice(0, 7).forEach((ln, i) => {
-      const s = String(ln), rtl = isArabicText(s);
-      ctx.direction = rtl ? 'rtl' : 'ltr'; ctx.textAlign = rtl ? 'right' : 'left';
-      ctx.fillStyle = '#eef8f5'; ctx.font = `30px ${AR_FONT}`;
+      const s = String(ln);
+      const rtl = isArabicText(s);
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      ctx.textAlign = rtl ? 'right' : 'left';
+      ctx.fillStyle = '#eef8f5';
+      ctx.font = `30px ${AR_FONT}`;
       ctx.fillText(s, rtl ? canvas.width - 46 : 46, 114 + i * 52);
     });
     this.texture.needsUpdate = true;
@@ -91,9 +102,15 @@ export class SmartBoard {
     const { ctx, canvas } = this;
     let y = 110;
     for (const raw of lines.slice(0, 7)) {
-      const s = String(raw), rtl = isArabicText(s), hi = highlight && s.includes(String(highlight));
-      if (hi) { ctx.fillStyle = 'rgba(255,224,102,0.16)'; ctx.fillRect(38, y - 6, canvas.width - 76, 48); }
-      ctx.direction = rtl ? 'rtl' : 'ltr'; ctx.textAlign = rtl ? 'right' : 'left';
+      const s = String(raw);
+      const rtl = isArabicText(s);
+      const hi = highlight && s.includes(String(highlight));
+      if (hi) {
+        ctx.fillStyle = 'rgba(255,224,102,0.16)';
+        ctx.fillRect(38, y - 6, canvas.width - 76, 48);
+      }
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      ctx.textAlign = rtl ? 'right' : 'left';
       ctx.fillStyle = hi ? '#ffe066' : '#f1f8f5';
       ctx.font = `${hi ? 'bold ' : ''}30px ${AR_FONT}`;
       ctx.fillText('• ' + s, rtl ? canvas.width - 46 : 46, y);
@@ -105,28 +122,49 @@ export class SmartBoard {
   drawFormula(formula, subtitle = '', highlightTerms = []) {
     this._drawBg('القانون / القاعدة');
     const { ctx, canvas } = this;
-    ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.strokeStyle = '#7ce3c4'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.roundRect(70, 118, canvas.width - 140, 150, 22); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.strokeStyle = '#7ce3c4';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(70, 118, canvas.width - 140, 150, 22);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.direction = isArabicText(formula) ? 'rtl' : 'ltr';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffe066'; ctx.font = `bold 52px ${AR_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffe066';
+    ctx.font = `bold 52px ${AR_FONT}`;
     ctx.fillText(formula, canvas.width / 2, 193);
+
     if (subtitle) {
       const rtl = isArabicText(subtitle);
-      ctx.direction = rtl ? 'rtl' : 'ltr'; ctx.textAlign = rtl ? 'right' : 'left'; ctx.textBaseline = 'top';
-      ctx.fillStyle = '#e5f4ef'; ctx.font = `28px ${AR_FONT}`;
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      ctx.textAlign = rtl ? 'right' : 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#e5f4ef';
+      ctx.font = `28px ${AR_FONT}`;
       ctx.fillText(subtitle, rtl ? canvas.width - 74 : 74, 304);
     }
+
     if (highlightTerms.length) {
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const count = Math.min(4, highlightTerms.length), gap = 20;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const count = Math.min(4, highlightTerms.length);
+      const gap = 20;
       const bw = (canvas.width - 148 - gap * (count - 1)) / count;
       highlightTerms.slice(0, count).forEach((term, idx) => {
         const x = 74 + idx * (bw + gap);
-        ctx.fillStyle = 'rgba(124,227,196,0.18)'; ctx.strokeStyle = '#7ce3c4'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.roundRect(x, 382, bw, 54, 12); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(124,227,196,0.18)';
+        ctx.strokeStyle = '#7ce3c4';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(x, 382, bw, 54, 12);
+        ctx.fill();
+        ctx.stroke();
         ctx.direction = isArabicText(term) ? 'rtl' : 'ltr';
-        ctx.fillStyle = '#fff'; ctx.font = `bold 24px ${AR_FONT}`;
+        ctx.fillStyle = '#fff';
+        ctx.font = `bold 24px ${AR_FONT}`;
         ctx.fillText(String(term), x + bw / 2, 409);
       });
     }
@@ -141,7 +179,10 @@ export class SmartBoard {
 
   dispose() {
     this.texture.dispose();
-    this.group.traverse(n => { n.geometry?.dispose?.(); n.material?.dispose?.(); });
+    this.group.traverse(n => {
+      n.geometry?.dispose?.();
+      n.material?.dispose?.();
+    });
   }
 }
 
@@ -172,8 +213,6 @@ export class InteractiveWorld {
 
     this.objects = new Map();
     this.colliders = [];
-    this.gltfLoader = new GLTFLoader();
-    this.assetCache = new Map();
     this._seq = 1;
     this.paused = false;
 
@@ -194,19 +233,25 @@ export class InteractiveWorld {
   _buildClassroom() {
     const W = 8.4, D = 8.4, H = 3.6;
     const floorMat = this.matLib.getMaterial({ material: 'wood', texture: 'wood_grain', color: '#8b623f' });
-    floorMat.map.repeat.set(6, 6);
+    if (floorMat.map) floorMat.map.repeat.set(6, 6);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
     floor.rotation.x = -Math.PI / 2;
     this.classroomGroup.add(floor);
 
-    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.9 }));
-    ceiling.rotation.x = Math.PI / 2; ceiling.position.y = H;
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(W, D),
+      new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.9 })
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.y = H;
     this.classroomGroup.add(ceiling);
 
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d5, roughness: 0.9 });
     const makeWall = (w, h, x, y, z, ry) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat);
-      m.position.set(x, y, z); m.rotation.y = ry; this.classroomGroup.add(m);
+      m.position.set(x, y, z);
+      m.rotation.y = ry;
+      this.classroomGroup.add(m);
     };
     makeWall(W, H, 0, H / 2, -D / 2, 0);
     makeWall(W, H, 0, H / 2, D / 2, Math.PI);
@@ -220,24 +265,35 @@ export class InteractiveWorld {
     // Teacher's Desk
     const deskMat = this.matLib.getMaterial({ material: 'wood', texture: 'wood_grain', color: '#9b6b43' });
     const legMat = this.matLib.getMaterial({ material: 'metal', color: '#374151' });
-    const desk = new THREE.Group(); desk.position.set(2.05, 0, -2.35);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.06, 0.78), deskMat); top.position.y = 0.75; desk.add(top);
+    const desk = new THREE.Group();
+    desk.position.set(2.05, 0, -2.35);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.06, 0.78), deskMat);
+    top.position.y = 0.75;
+    desk.add(top);
     for (const [lx, lz] of [[-0.65, -0.32], [0.65, -0.32], [-0.65, 0.32], [0.65, 0.32]]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.73, 0.06), legMat); leg.position.set(lx, 0.365, lz); desk.add(leg);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.73, 0.06), legMat);
+      leg.position.set(lx, 0.365, lz);
+      desk.add(leg);
     }
     this.classroomGroup.add(desk);
     this.colliders.push({ minX: 1.32, maxX: 2.78, minZ: -2.74, maxZ: -1.96, topY: 0.78 });
 
     // Center demo mat
-    const rug = new THREE.Mesh(new THREE.CircleGeometry(1.15, 36), this.matLib.getMaterial({ material: 'fabric', texture: 'woven', color: '#264653' }));
-    rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.004, -1.2);
+    const rug = new THREE.Mesh(
+      new THREE.CircleGeometry(1.15, 36),
+      this.matLib.getMaterial({ material: 'fabric', texture: 'woven', color: '#264653' })
+    );
+    rug.rotation.x = -Math.PI / 2;
+    rug.position.set(0, 0.004, -1.2);
     this.classroomGroup.add(rug);
   }
 
   setClassroomVisible(visible, keepSmartboard = false) {
     this.classroomVisible = Boolean(visible);
     this.classroomGroup.visible = this.classroomVisible;
-    if (this.smartboard?.group) this.smartboard.group.visible = this.classroomVisible || Boolean(keepSmartboard);
+    if (this.smartboard?.group) {
+      this.smartboard.group.visible = this.classroomVisible || Boolean(keepSmartboard);
+    }
   }
 
   setSmartboardVisible(visible) {
@@ -249,11 +305,10 @@ export class InteractiveWorld {
   }
 
   /**
-   * Spawns ANY object:
-   *  - water_container (sloshing waves + rising bubbles!)
-   *  - cloth (woven Verlet physics!)
-   *  - Improvised multi-part blueprint (params.parts OR built-in sculpted shoe/tajine/cup/volcano/cat/heart/pyramid!)
-   *  - Standard geometric prism/box/sphere
+   * Spawns pure generated objects from generating.js (zero prewritten object blueprints!):
+   *  - cloth -> woven Verlet cloth physics
+   *  - water_container / liquid_container -> sloshing bubbling liquid vessel
+   *  - parts[] -> live multi-part procedural PBR object via compileDynamicObject
    */
   async spawnObject(params = {}, handWorldPos = null) {
     const id = params.object_id || params.id || `${params.type || params.name || 'obj'}_${this._seq++}`;
@@ -261,13 +316,17 @@ export class InteractiveWorld {
 
     const pos = Array.isArray(params.position)
       ? new THREE.Vector3(params.position[0], params.position[1], params.position[2])
-      : new THREE.Vector3(0.15, 1.18, -1.05);
-    const type = String(params.type || params.name || 'box').toLowerCase().trim();
+      : new THREE.Vector3(0.14, 1.2, -1.05);
+    const type = String(params.type || params.name || 'dynamic').toLowerCase().trim();
 
     if (type === 'cloth') {
-      const cloth = createClothObject(this.matLib, this.scene, { color: params.appearance || params.color || '#3b82f6', position: pos });
+      const cloth = createClothObject(this.matLib, this.scene, {
+        color: params.color || params.appearance || '#3b82f6',
+        position: pos
+      });
       const rec = {
-        id, type: 'cloth', object: cloth.mesh, cloth, gripType: 'palm_wrap', gripRadius: 0.22,
+        id, type: 'cloth', object: cloth.mesh, cloth,
+        gripType: 'palm_wrap', gripRadius: 0.22,
         physicsEnabled: false, velocity: new THREE.Vector3(), mass: 0.2, restitution: 0.1,
         grabbedBy: null, grabAnchor: null, dims: { L: 0.58, H: 0.72, W: 0.04 }, customBehavior: null
       };
@@ -276,34 +335,37 @@ export class InteractiveWorld {
     }
 
     let built = null;
-    if (type === 'water_container' || type === 'tank' || type === 'rectangular_prism_water') {
+    if (type === 'water_container' || type === 'liquid_container' || type === 'tank') {
       const d = params.dimensions || {};
-      built = createWaterContainer(this.matLib, {
-        length: Number(d.length ?? 0.48), width: Number(d.width ?? 0.34), height: Number(d.height ?? 0.4),
-        waterFill: Number(params.waterFill ?? 0.55)
+      built = createLiquidVessel(this.matLib, {
+        length: Number(d.length ?? 0.48),
+        width: Number(d.width ?? 0.34),
+        height: Number(d.height ?? 0.4),
+        fill: Number(params.waterFill ?? params.fill ?? 0.55),
+        color: params.color || '#0ea5e9'
       });
-    } else {
-      built = compileBlueprint(this.matLib, params);
+    } else if (Array.isArray(params.parts) && params.parts.length) {
+      built = compileDynamicObject(this.matLib, params);
     }
 
     if (!built) {
       const d = params.dimensions || {};
-      const L = Number(d.length ?? 0.42), H = Number(d.height ?? 0.42), W = Number(d.width ?? 0.42);
+      const L = Number(d.length ?? 0.4), H = Number(d.height ?? 0.4), W = Number(d.width ?? 0.4);
       const group = new THREE.Group();
       const mat = this.matLib.getMaterial({
         material: params.material || 'plastic',
-        texture: params.texture || (type === 'sphere' || type === 'heavy_ball' ? 'brushed_metal' : ''),
-        color: params.appearance || params.color || (type === 'heavy_ball' ? '#334155' : type === 'light_ball' ? '#fef08a' : '#3b82f6')
+        texture: params.texture || '',
+        color: params.color || params.appearance || '#3b82f6'
       });
-      if (type === 'sphere' || type === 'ball' || type === 'heavy_ball' || type === 'light_ball') {
-        const r = type === 'heavy_ball' ? 0.17 : type === 'light_ball' ? 0.11 : 0.15;
-        group.add(new THREE.Mesh(new THREE.SphereGeometry(r, 24, 18), mat));
-        built = { group, gripType: 'palm_wrap', gripRadius: r, dims: { L: r * 2, H: r * 2, W: r * 2 }, customBehavior: null };
-      } else {
-        const geo = new THREE.BoxGeometry(L, H, W);
-        group.add(new THREE.Mesh(geo, mat), new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 })));
-        built = { group, gripType: 'sides', gripRadius: Math.max(L, H, W) * 0.5, dims: { L, H, W }, customBehavior: null };
-      }
+      const geo = new THREE.BoxGeometry(L, H, W);
+      group.add(
+        new THREE.Mesh(geo, mat),
+        new THREE.LineSegments(
+          new THREE.EdgesGeometry(geo),
+          new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 })
+        )
+      );
+      built = { group, gripType: 'sides', gripRadius: Math.max(L, H, W) * 0.5, dims: { L, H, W }, customBehavior: null };
     }
 
     const obj = built.group;
@@ -315,28 +377,39 @@ export class InteractiveWorld {
     this.objectsGroup.add(obj);
 
     const rec = {
-      id, type, object: obj, gripType: built.gripType, gripRadius: built.gripRadius,
+      id, type, object: obj,
+      gripType: built.gripType, gripRadius: built.gripRadius,
       dims: built.dims, customBehavior: built.customBehavior,
       physicsEnabled: Boolean(params.physics),
-      velocity: new THREE.Vector3(), mass: Number(params.mass ?? (type === 'heavy_ball' ? 5 : type === 'light_ball' ? 0.2 : 1)),
-      restitution: 0.42, grabbedBy: null, grabAnchor: null, spinRate: Number(params.spinRate ?? (params.spin ? 0.35 : 0))
+      velocity: new THREE.Vector3(), mass: 1, restitution: 0.42,
+      grabbedBy: null, grabAnchor: null,
+      spinRate: Number(params.spinRate ?? (params.spin ? 0.35 : 0))
     };
     this.objects.set(id, rec);
 
     const anim = String(params.animation || 'smoke_reveal').toLowerCase();
-    if (anim === 'smoke_reveal' || anim === 'smoke') this.vfx.smokeReveal(obj, { handWorldPos, targetWorldPos: pos });
-    else if (anim === 'dissolve_in' || anim === 'dissolve') this.vfx.dissolveIn(obj, { duration: 0.95 });
+    if (anim === 'smoke_reveal' || anim === 'smoke') {
+      this.vfx.smokeReveal(obj, { handWorldPos, targetWorldPos: pos });
+    } else if (anim === 'dissolve_in' || anim === 'dissolve') {
+      this.vfx.dissolveIn(obj, { duration: 0.95 });
+    }
     return rec;
   }
 
-  getObject(id) { return this.objects.get(id) || null; }
+  getObject(id) {
+    return this.objects.get(id) || null;
+  }
 
   removeObject(id, useDissolve = true) {
     const rec = this.objects.get(id);
     if (!rec) return false;
     this.vfx.highlightObject(rec.object, false);
     this.vfx.clearMeasurements(rec.object);
-    if (rec.cloth) { rec.cloth.dispose(); this.objects.delete(id); return true; }
+    if (rec.cloth) {
+      rec.cloth.dispose();
+      this.objects.delete(id);
+      return true;
+    }
     const finalize = () => {
       rec.object.parent?.remove(rec.object);
       rec.object.traverse(n => { n.geometry?.dispose?.(); });
@@ -357,8 +430,10 @@ export class InteractiveWorld {
     if (Array.isArray(params.position)) rec.object.position.set(params.position[0], params.position[1], params.position[2]);
     if (Array.isArray(params.rotation)) rec.object.rotation.set(params.rotation[0], params.rotation[1], params.rotation[2]);
     if (Array.isArray(params.scale)) rec.object.scale.set(params.scale[0], params.scale[1], params.scale[2]);
-    if (params.waterFill !== undefined && rec.customBehavior?.kind === 'water_container') rec.customBehavior.state.setWaterFill(params.waterFill);
-    if (params.dimensions && rec.customBehavior?.kind === 'water_container') {
+    if (params.waterFill !== undefined && rec.customBehavior?.kind === 'liquid_vessel') {
+      rec.customBehavior.state.setWaterFill(params.waterFill);
+    }
+    if (params.dimensions && rec.customBehavior?.kind === 'liquid_vessel') {
       const d = params.dimensions;
       rec.customBehavior.state.setDimensions(
         Number(d.length ?? rec.customBehavior.state.L),
@@ -376,9 +451,14 @@ export class InteractiveWorld {
   attachToAnchor(id, anchorObject3D, holderTag = 'teacher', offset = new THREE.Vector3()) {
     const rec = this.objects.get(id);
     if (!rec || !anchorObject3D) return false;
-    if (rec.cloth) { rec.grabbedBy = holderTag; rec.grabAnchor = anchorObject3D; return true; }
-    rec.grabbedBy = holderTag; rec.grabAnchor = anchorObject3D; rec.physicsEnabled = false; rec.velocity.set(0, 0, 0);
-    anchorObject3D.add(rec.object); rec.object.position.copy(offset); rec.object.rotation.set(0, 0, 0);
+    if (rec.cloth) {
+      rec.grabbedBy = holderTag; rec.grabAnchor = anchorObject3D; return true;
+    }
+    rec.grabbedBy = holderTag; rec.grabAnchor = anchorObject3D;
+    rec.physicsEnabled = false; rec.velocity.set(0, 0, 0);
+    anchorObject3D.add(rec.object);
+    rec.object.position.copy(offset);
+    rec.object.rotation.set(0, 0, 0);
     return true;
   }
 
@@ -386,12 +466,17 @@ export class InteractiveWorld {
     const rec = this.objects.get(id);
     if (!rec) return false;
     if (rec.cloth) {
-      rec.cloth.unpinAll(); if (velocity) rec.cloth.applyImpulse(velocity);
-      rec.grabbedBy = null; rec.grabAnchor = null; return true;
+      rec.cloth.unpinAll();
+      if (velocity) rec.cloth.applyImpulse(velocity);
+      rec.grabbedBy = null; rec.grabAnchor = null;
+      return true;
     }
     if (rec.object.parent && rec.object.parent !== this.objectsGroup) {
-      rec.object.getWorldPosition(_vA); rec.object.getWorldQuaternion(_qA);
-      this.objectsGroup.add(rec.object); rec.object.position.copy(_vA); rec.object.quaternion.copy(_qA);
+      rec.object.getWorldPosition(_vA);
+      rec.object.getWorldQuaternion(_qA);
+      this.objectsGroup.add(rec.object);
+      rec.object.position.copy(_vA);
+      rec.object.quaternion.copy(_qA);
     }
     rec.grabbedBy = null; rec.grabAnchor = null; rec.physicsEnabled = enablePhysics;
     if (velocity) rec.velocity.copy(velocity);
@@ -409,21 +494,26 @@ export class InteractiveWorld {
 
     domElement.addEventListener('pointerdown', ev => {
       if (pd.active) return;
-      setNDC(ev); this._raycaster.setFromCamera(pd.ndc, camera);
+      setNDC(ev);
+      this._raycaster.setFromCamera(pd.ndc, camera);
       const hits = this._raycaster.intersectObjects(this.objectsGroup.children, true);
       if (!hits.length) return;
       const objId = hits[0].object?.userData?.objectId;
-      const rec = this.objects.get(objId); if (!rec) return;
+      const rec = this.objects.get(objId);
+      if (!rec) return;
 
       pd.active = true; pd.pointerId = ev.pointerId; pd.objectId = objId;
       pd.downTime = performance.now(); pd.movedDist = 0;
       rec.grabbedBy = 'student_touch'; rec.physicsEnabled = false; rec.velocity.set(0, 0, 0);
 
-      const camDir = new THREE.Vector3(); camera.getWorldDirection(camDir);
+      const camDir = new THREE.Vector3();
+      camera.getWorldDirection(camDir);
       rec.object.getWorldPosition(_vA);
       pd.plane.setFromNormalAndCoplanarPoint(camDir.negate(), _vA);
       this._raycaster.ray.intersectPlane(pd.plane, _vB);
-      pd.offset.copy(_vA).sub(_vB); pd.lastPos.copy(_vA); pd.vel.set(0, 0, 0);
+      pd.offset.copy(_vA).sub(_vB);
+      pd.lastPos.copy(_vA);
+      pd.vel.set(0, 0, 0);
       if (orbitControls) orbitControls.enabled = false;
       domElement.setPointerCapture?.(ev.pointerId);
       this.vfx.highlightObject(rec.object, true, { color: 0x7ce3c4 });
@@ -432,8 +522,10 @@ export class InteractiveWorld {
 
     domElement.addEventListener('pointermove', ev => {
       if (!pd.active || ev.pointerId !== pd.pointerId) return;
-      const rec = this.objects.get(pd.objectId); if (!rec) return;
-      setNDC(ev); this._raycaster.setFromCamera(pd.ndc, camera);
+      const rec = this.objects.get(pd.objectId);
+      if (!rec) return;
+      setNDC(ev);
+      this._raycaster.setFromCamera(pd.ndc, camera);
       if (this._raycaster.ray.intersectPlane(pd.plane, _vB)) {
         const nextPos = _vB.add(pd.offset);
         const delta = nextPos.clone().sub(pd.lastPos);
@@ -449,7 +541,8 @@ export class InteractiveWorld {
       if (!pd.active || ev.pointerId !== pd.pointerId) return;
       const rec = this.objects.get(pd.objectId), id = pd.objectId;
       const wasTap = pd.movedDist < 0.04 && performance.now() - pd.downTime < 350;
-      pd.active = false; pd.objectId = null; if (orbitControls) orbitControls.enabled = true;
+      pd.active = false; pd.objectId = null;
+      if (orbitControls) orbitControls.enabled = true;
       if (!rec) return;
       this.vfx.highlightObject(rec.object, false);
       if (wasTap) {
@@ -495,11 +588,14 @@ export class InteractiveWorld {
         }
         if (!best) return;
 
-        // If the OTHER VR hand already holds the same object, enable realistic two-handed resize!
         const other = this._vrControllers[1 - i];
         if (other && other.heldId === best.id) {
           other.ctrl.getWorldPosition(_vB);
-          this._twoHandResize = { active: true, id: best.id, initDist: Math.max(0.08, _vA.distanceTo(_vB)), initScale: best.object.scale.clone() };
+          this._twoHandResize = {
+            active: true, id: best.id,
+            initDist: Math.max(0.08, _vA.distanceTo(_vB)),
+            initScale: best.object.scale.clone()
+          };
           state.heldId = best.id;
           return;
         }
@@ -511,14 +607,20 @@ export class InteractiveWorld {
 
       const tryRelease = () => {
         if (!state.heldId) return;
-        const id = state.heldId; state.heldId = null;
-        if (this._twoHandResize.active && this._twoHandResize.id === id) { this._twoHandResize.active = false; return; }
+        const id = state.heldId;
+        state.heldId = null;
+        if (this._twoHandResize.active && this._twoHandResize.id === id) {
+          this._twoHandResize.active = false;
+          return;
+        }
         this.releaseObject(id, state.vel.clone().multiplyScalar(1.15), true);
         this.onObjectEvent?.('student_release', { object_id: id, hand: i, speed: state.vel.length() });
       };
 
-      ctrl.addEventListener('selectstart', tryGrab); ctrl.addEventListener('selectend', tryRelease);
-      ctrl.addEventListener('squeezestart', tryGrab); ctrl.addEventListener('squeezeend', tryRelease);
+      ctrl.addEventListener('selectstart', tryGrab);
+      ctrl.addEventListener('selectend', tryRelease);
+      ctrl.addEventListener('squeezestart', tryGrab);
+      ctrl.addEventListener('squeezeend', tryRelease);
       this._vrControllers.push(state);
     }
   }
@@ -527,7 +629,11 @@ export class InteractiveWorld {
     const items = [];
     for (const rec of this.objects.values()) {
       rec.object.getWorldPosition(_vA);
-      items.push({ id: rec.id, type: rec.type, position: [Number(_vA.x.toFixed(2)), Number(_vA.y.toFixed(2)), Number(_vA.z.toFixed(2))] });
+      items.push({
+        id: rec.id,
+        type: rec.type,
+        position: [Number(_vA.x.toFixed(2)), Number(_vA.y.toFixed(2)), Number(_vA.z.toFixed(2))]
+      });
     }
     return items;
   }
@@ -568,19 +674,24 @@ export class InteractiveWorld {
       if (rec.spinRate) rec.object.rotation.y += rec.spinRate * safeDt;
       if (!rec.physicsEnabled || rec.grabbedBy) continue;
 
-      rec.velocity.y -= 9.81 * safeDt; rec.velocity.multiplyScalar(1 - 0.08 * safeDt);
+      rec.velocity.y -= 9.81 * safeDt;
+      rec.velocity.multiplyScalar(1 - 0.08 * safeDt);
       rec.object.position.addScaledVector(rec.velocity, safeDt);
       const halfH = Math.max(0.08, (rec.dims?.H ?? 0.3) * 0.5 * rec.object.scale.y);
       const p = rec.object.position;
       if (p.y - halfH < 0) {
-        p.y = halfH; rec.velocity.y = Math.abs(rec.velocity.y) > 0.45 ? -rec.velocity.y * rec.restitution : 0;
-        rec.velocity.x *= 0.86; rec.velocity.z *= 0.86;
+        p.y = halfH;
+        rec.velocity.y = Math.abs(rec.velocity.y) > 0.45 ? -rec.velocity.y * rec.restitution : 0;
+        rec.velocity.x *= 0.86;
+        rec.velocity.z *= 0.86;
       }
       if (this.classroomVisible) {
         for (const col of this.colliders) {
           if (p.x > col.minX && p.x < col.maxX && p.z > col.minZ && p.z < col.maxZ && p.y - halfH < col.topY && p.y > col.topY - 0.15 && rec.velocity.y <= 0) {
-            p.y = col.topY + halfH; rec.velocity.y = Math.abs(rec.velocity.y) > 0.4 ? -rec.velocity.y * rec.restitution : 0;
-            rec.velocity.x *= 0.84; rec.velocity.z *= 0.84;
+            p.y = col.topY + halfH;
+            rec.velocity.y = Math.abs(rec.velocity.y) > 0.4 ? -rec.velocity.y * rec.restitution : 0;
+            rec.velocity.x *= 0.84;
+            rec.velocity.z *= 0.84;
           }
         }
       }
