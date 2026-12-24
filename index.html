@@ -28,7 +28,7 @@
     }
     #panel {
       position: fixed; z-index: 8; top: 58px; left: 12px;
-      width: min(355px, calc(100vw - 24px)); max-height: calc(100vh - 74px);
+      width: min(360px, calc(100vw - 24px)); max-height: calc(100vh - 74px);
       overflow: auto; padding: 13px; border: 1px solid #ffffff2b;
       border-radius: 12px; background: #101923f2; backdrop-filter: blur(10px);
     }
@@ -63,7 +63,7 @@
     #err { color: #ff9b9b; font-size: 11px; white-space: pre-wrap; margin-top: 4px; }
     #transcriptBox {
       margin-top: 8px; padding: 8px; border-radius: 8px; background: #080e16;
-      border: 1px solid #ffffff1c; max-height: 125px; overflow: auto;
+      border: 1px solid #ffffff1c; max-height: 130px; overflow: auto;
       font-size: 12px; line-height: 1.5; color: #d6e4f0; direction: rtl; text-align: right;
     }
     .toolBadge { color: #7ce3c4; font-size: 11px; direction: ltr; text-align: left; }
@@ -97,7 +97,7 @@
 
     <label>المادة / الدرس</label>
     <select id="lessonSelect">
-      <option value="phys_volume">الفيزياء — قياس الحجوم (متوازي المستطيلات)</option>
+      <option value="phys_volume">الفيزياء — قياس الحجوم (متوازي المستطيلات والماء)</option>
       <option value="math_decimals">الرياضيات — الأعداد العشرية والمساحات والهرم</option>
       <option value="phys_gravity">الفيزياء — الجاذبية وسقوط الأجسام</option>
       <option value="bio_heart">العلوم الطبيعية — القلب والتغذية</option>
@@ -115,7 +115,7 @@
     <label>Optional Session Gemini API Key (memory-only)</label>
     <input id="apiKeyInput" type="password" placeholder="Leave blank when using secure proxy">
 
-    <label>Live Model &amp; Voice (gemini-live-1 supports tools reliably!)</label>
+    <label>Live Model &amp; Voice</label>
     <div class="row" style="margin-top:0">
       <select id="modelSelect">
         <option value="models/gemini-live-1">gemini-live-1 (GA + Tools)</option>
@@ -130,11 +130,12 @@
     </div>
 
     <label><input id="proactiveOn" type="checkbox" checked style="width:auto"> الأستاذ يبادر في الكلام إذا سكت التلميذ</label>
-    <label><input id="echoShieldOn" type="checkbox" checked style="width:auto"> منع الصدى والتكرار (Echo Shield — يكتم الميك أثناء كلام الأستاذ)</label>
+    <label><input id="echoShieldOn" type="checkbox" checked style="width:auto"> منع الصدى والتكرار (Echo Shield)</label>
 
     <div class="row">
       <button id="askTextBtn" type="button">إرسال</button>
       <button id="runVolumeScenarioBtn" type="button">تجربة الحجم 3D</button>
+      <button id="testShoeBtn" type="button">Test Shoe 3D</button>
     </div>
     <input id="textPromptInput" type="text" style="margin-top:6px;direction:rtl" placeholder="اكتب سؤال للأستاذ بالدارجة أو العربية...">
 
@@ -239,13 +240,8 @@
     const appendTranscript = (speaker, text, isTool = false) => {
       if (!text) return;
       const line = document.createElement('div');
-      if (isTool) {
-        line.className = 'toolBadge';
-        line.textContent = text;
-      } else {
-        line.innerHTML = `<b>${speaker}:</b> `;
-        line.appendChild(document.createTextNode(text));
-      }
+      if (isTool) { line.className = 'toolBadge'; line.textContent = text; }
+      else { line.innerHTML = `<b>${speaker}:</b> `; line.appendChild(document.createTextNode(text)); }
       transcriptBox.appendChild(line);
       transcriptBox.scrollTop = transcriptBox.scrollHeight;
     };
@@ -308,7 +304,7 @@
     }
 
     // =========================================================================
-    // 2. VFX, INTERACTIVE CLASSROOM, ARABIC RTL BOARD & AIR DRAWING
+    // 2. VFX, INTERACTIVE WORLD (USES generating.js!), AND TEACHER
     // =========================================================================
     let lastStudentActivityMs = performance.now();
     let lastTeacherEndMs = performance.now();
@@ -323,7 +319,6 @@
 
     const vfx = new VFXManager(scene, { questMode: isQuest });
     const world = new InteractiveWorld(scene, vfx, {
-      imageGeneratorUrl: APP_CONFIG.imageGeneratorUrl,
       onObjectEvent: (evt, data) => {
         markStudentActive();
         if (!liveClient.isConnected()) return;
@@ -335,122 +330,6 @@
     world.setupVRControllers(renderer);
     world.setupPointerInteraction(camera, renderer.domElement, controls);
 
-    // Upgrade SmartBoard to crisp Arabic RTL
-    (function enableArabicRTLBoard(board) {
-      if (!board) return;
-      const isArabic = txt => /[\u0600-\u06FF]/.test(String(txt || ''));
-      const drawBg = title => {
-        const { ctx, canvas } = board;
-        const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-        grad.addColorStop(0, '#12332a'); grad.addColorStop(1, '#0c241e');
-        ctx.fillStyle = grad; ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1;
-        for (let x = 0; x < canvas.width; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
-        for (let y = 0; y < canvas.height; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
-        const rtl = isArabic(title);
-        ctx.direction = rtl ? 'rtl' : 'ltr';
-        ctx.textAlign = rtl ? 'right' : 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillStyle = '#9be8d0';
-        ctx.font = 'bold 38px "Cairo", "Noto Sans Arabic", Tahoma, system-ui, sans-serif';
-        ctx.fillText(title || 'السبورة الذكية', rtl ? canvas.width - 42 : 42, 26);
-        ctx.strokeStyle = 'rgba(155, 232, 208, 0.42)'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(38, 82); ctx.lineTo(canvas.width - 38, 82); ctx.stroke();
-      };
-      board.clear = (title = 'السبورة الذكية', lines = []) => {
-        drawBg(title);
-        const { ctx, canvas } = board;
-        lines.slice(0, 7).forEach((ln, i) => {
-          const s = String(ln), rtl = isArabic(s);
-          ctx.direction = rtl ? 'rtl' : 'ltr'; ctx.textAlign = rtl ? 'right' : 'left';
-          ctx.fillStyle = '#eef8f5'; ctx.font = '30px "Cairo", "Noto Sans Arabic", Tahoma, system-ui, sans-serif';
-          ctx.fillText(s, rtl ? canvas.width - 46 : 46, 114 + i * 52);
-        });
-        board.texture.needsUpdate = true;
-      };
-      board.write = (title, lines = [], highlight = '') => {
-        drawBg(title);
-        const { ctx, canvas } = board;
-        let y = 110;
-        for (const raw of lines.slice(0, 7)) {
-          const s = String(raw), rtl = isArabic(s), hi = highlight && s.includes(String(highlight));
-          ctx.direction = rtl ? 'rtl' : 'ltr'; ctx.textAlign = rtl ? 'right' : 'left';
-          ctx.fillStyle = hi ? '#ffe066' : '#f1f8f5';
-          ctx.font = `${hi ? 'bold ' : ''}30px "Cairo", "Noto Sans Arabic", Tahoma, system-ui, sans-serif`;
-          ctx.fillText('• ' + s, rtl ? canvas.width - 46 : 46, y);
-          y += 54;
-        }
-        board.texture.needsUpdate = true;
-      };
-      board.drawFormula = (formula, subtitle = '') => {
-        drawBg('القانون / القاعدة');
-        const { ctx, canvas } = board;
-        ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.strokeStyle = '#7ce3c4'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.roundRect(70, 118, canvas.width - 140, 150, 22); ctx.fill(); ctx.stroke();
-        ctx.direction = isArabic(formula) ? 'rtl' : 'ltr'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#ffe066'; ctx.font = 'bold 52px "Cairo", "Noto Sans Arabic", Tahoma, serif';
-        ctx.fillText(formula, canvas.width / 2, 193);
-        if (subtitle) {
-          const rtl = isArabic(subtitle);
-          ctx.direction = rtl ? 'rtl' : 'ltr'; ctx.textAlign = rtl ? 'right' : 'left'; ctx.textBaseline = 'top';
-          ctx.fillStyle = '#e5f4ef'; ctx.font = '28px "Cairo", "Noto Sans Arabic", Tahoma, system-ui, sans-serif';
-          ctx.fillText(subtitle, rtl ? canvas.width - 74 : 74, 304);
-        }
-        board.texture.needsUpdate = true;
-      };
-      board.clear('القسم الذكي — السنة الأولى متوسط', ['اضغط Connect Teacher AI وابدأ الدرس بالدارجة!']);
-    })(world.smartboard);
-
-    const activeAirStrokes = [];
-    function spawnAirStroke(shape = 'circle', center = [0.08, 1.3, -1.08], duration = 2.4) {
-      const c = new THREE.Vector3(center[0], center[1], center[2]);
-      const pts = [];
-      for (let i = 0; i <= 40; i++) {
-        const u = i / 40;
-        if (shape === 'rectangle') {
-          const w = 0.28, h = 0.2;
-          if (u < 0.25) pts.push(new THREE.Vector3(c.x - w + (u / 0.25) * 2 * w, c.y + h, c.z));
-          else if (u < 0.5) pts.push(new THREE.Vector3(c.x + w, c.y + h - ((u - 0.25) / 0.25) * 2 * h, c.z));
-          else if (u < 0.75) pts.push(new THREE.Vector3(c.x + w - ((u - 0.5) / 0.25) * 2 * w, c.y - h, c.z));
-          else pts.push(new THREE.Vector3(c.x - w, c.y - h + ((u - 0.75) / 0.25) * 2 * h, c.z));
-        } else if (shape === 'triangle') {
-          const v = [new THREE.Vector3(c.x, c.y + 0.24, c.z), new THREE.Vector3(c.x + 0.26, c.y - 0.18, c.z), new THREE.Vector3(c.x - 0.26, c.y - 0.18, c.z), new THREE.Vector3(c.x, c.y + 0.24, c.z)];
-          const seg = Math.min(2, Math.floor(u * 3));
-          pts.push(new THREE.Vector3().lerpVectors(v[seg], v[seg + 1], u * 3 - seg));
-        } else if (shape === 'arrow') pts.push(new THREE.Vector3(c.x - 0.28 + u * 0.56, c.y + Math.sin(u * Math.PI) * 0.08, c.z));
-        else if (shape === 'spiral') { const a = u * Math.PI * 5, r = 0.04 + u * 0.24; pts.push(new THREE.Vector3(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, c.z)); }
-        else if (shape === 'wave') pts.push(new THREE.Vector3(c.x - 0.34 + u * 0.68, c.y + Math.sin(u * Math.PI * 4) * 0.12, c.z));
-        else { const a = u * Math.PI * 2; pts.push(new THREE.Vector3(c.x + Math.cos(a) * 0.24, c.y + Math.sin(a) * 0.24, c.z)); }
-      }
-      const geo = new THREE.BufferGeometry().setFromPoints(pts); geo.setDrawRange(0, 1);
-      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x7ce3c4, transparent: true, opacity: 0.95 }));
-      line.renderOrder = 32; scene.add(line);
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.025, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
-      dot.position.copy(pts[0]); scene.add(dot);
-      activeAirStrokes.push({ line, dot, pts, elapsed: 0, drawDur: duration, holdDur: 3.5 });
-      teacher.drawPath(pts, duration);
-    }
-
-    function updateAirStrokes(dt) {
-      for (let i = activeAirStrokes.length - 1; i >= 0; i--) {
-        const st = activeAirStrokes[i]; st.elapsed += dt;
-        const u = Math.min(1, st.elapsed / st.drawDur);
-        const count = Math.max(1, Math.floor(u * st.pts.length));
-        st.line.geometry.setDrawRange(0, count);
-        st.dot.position.copy(st.pts[Math.min(st.pts.length - 1, count - 1)]);
-        if (st.elapsed > st.drawDur) {
-          const fadeU = (st.elapsed - st.drawDur) / st.holdDur;
-          st.line.material.opacity = Math.max(0, 1 - fadeU); st.dot.visible = false;
-          if (fadeU >= 1) {
-            scene.remove(st.line); scene.remove(st.dot);
-            st.line.geometry.dispose(); st.line.material.dispose();
-            st.dot.geometry.dispose(); st.dot.material.dispose();
-            activeAirStrokes.splice(i, 1);
-          }
-        }
-      }
-    }
-
     const teacher = new TeacherController(scene, {
       repoBaseUrl: APP_CONFIG.repoBaseUrl,
       skeletonPath: APP_CONFIG.skeletonPath,
@@ -459,7 +338,7 @@
     });
 
     // =========================================================================
-    // 3. COMPACT HIGH-RELIABILITY SYSTEM INSTRUCTION + 5 SLIM TOOLS
+    // 3. COMPACT INSTRUCTION + 5 SLIM TOOLS (WITH IMPROVISED BLUEPRINT parts!)
     // =========================================================================
     let currentTopic = 'قياس الحجوم — متوازي المستطيلات والماء';
     function buildCompactInstruction() {
@@ -470,29 +349,33 @@
         `الدرس اليوم: ${currentTopic}.`,
         `القواعد الصارمة:`,
         `1. تكلم باللهجة الجزائرية البسيطة مع مزاح لطيف، وجملتك قصيرة جداً (جملتان كحد أقصى!) ثم اسكت واسأل التلميذ سؤالاً واحداً سهلاً!`,
-        `2. اكتب على السبورة بالعربية دائماً بـ write_board (ما عدا كلمات الإنجليزية والفرنسية عند شرحها).`,
-        `3. في كل دور تقريباً استعمل أداة بصرية من أدواتك الخمس: show_3d_object (لإظهار أو تغيير أو تذويب مجسّمات)، write_board، draw_air، move_teacher، drop_gravity_balls.`,
-        `4. لا تكرر نفس الكلام أبداً! إذا أخطأ الطفل بسّط له بمثال جديد.`,
-        `5. إذا جاءك إشعار صمت، بادر بمرح وأظهر مجسّماً أو ارسم في الهواء واسأل سؤالاً سهلاً.`
+        `2. اكتب على السبورة بالعربية دائماً بـ write_board (ما عدا الإنجليزية/الفرنسية عند شرحها).`,
+        `3. ابتكر أمثلة ثلاثية الأبعاد في الوقت الحقيقي بـ show_3d_object! إذا ذكر الطفل أي شيء من حياته (مثلاً: حذاء أمه، كوب، طاجين، جسر، بركان، سيارة...) صمّم له مجسّماً مركّباً وملموساً باستخدام مصفوفة parts (خامات: leather, wood, fabric, metal, gold, glass, water, ceramic, stone؛ نقوش: leather_grain, wood_grain, woven, marble, brick, checker, stripes)!`,
+        `4. ذوّب الأجسام القديمة بـ show_3d_object(action="dissolve") عند تغيير الفكرة، وارسم في الهواء بـ draw_air!`,
+        `5. لا تكرر نفس الكلام، وإذا سكت التلميذ بادر بلطف وأظهر مثالاً جديداً.`
       ].join('\n');
     }
 
-    // Only 5 slim, crystal-clear tools for maximum Gemini Live 1 calling reliability!
     const GEMINI_TOOLS = [{
       functionDeclarations: [
         {
           name: 'show_3d_object',
-          description: 'Spawn, resize, fill water, explode, or dissolve a 3D teaching object in front of the child.',
+          description: 'Generate, spawn, fill water, resize, explode, or dissolve ANY 3D teaching object. Pass `parts` array to improvise brand-new multi-part textured PBR objects (e.g. shoe, crown, bridge, bottle, rocket, tajine).',
           parameters: {
             type: 'OBJECT',
             properties: {
               action: { type: 'STRING', description: 'spawn | fill_water | resize | explode | dissolve' },
-              type: { type: 'STRING', description: 'water_container | pyramid | rectangular_prism | heavy_ball | light_ball | heart | cat | apple | table | airplane | atom | cloth' },
+              type: { type: 'STRING', description: 'water_container | shoe | tajine | cup | volcano | pyramid | cat | heart | soccer_ball | heavy_ball | light_ball | cloth | custom' },
               object_id: { type: 'STRING' },
-              waterFill: { type: 'NUMBER', description: '0.0 to 0.95' },
-              height: { type: 'NUMBER', description: '0.2 to 0.8' },
-              length: { type: 'NUMBER', description: '0.2 to 0.8' },
-              width: { type: 'NUMBER', description: '0.2 to 0.8' }
+              waterFill: { type: 'NUMBER' },
+              height: { type: 'NUMBER' },
+              length: { type: 'NUMBER' },
+              width: { type: 'NUMBER' },
+              parts: {
+                type: 'ARRAY',
+                description: 'Optional improvised blueprint parts: each {shape: box|sphere|ellipsoid|cylinder|cone|pyramid|torus|capsule|lathe|extrude_polygon|tube, pos:[x,y,z], rot:[degX,degY,degZ], size:[...], color:"#hex", material:"leather|wood|fabric|metal|gold|glass|water|rubber|ceramic|stone|neon", texture:"leather_grain|wood_grain|woven|brushed_metal|marble|brick|checker|stripes|stone"}',
+                items: { type: 'OBJECT' }
+              }
             },
             required: ['action']
           }
@@ -514,10 +397,13 @@
         },
         {
           name: 'draw_air',
-          description: 'Draw a glowing 3D shape in mid-air with the teacher hand.',
+          description: 'Draw a glowing 3D Catmull-Rom tube shape in mid-air traced by the teacher hand.',
           parameters: {
             type: 'OBJECT',
-            properties: { shape: { type: 'STRING', description: 'circle | rectangle | triangle | arrow | spiral | wave' } },
+            properties: {
+              shape: { type: 'STRING', description: 'circle | rectangle | triangle | arrow | spiral | wave | heart | star' },
+              color: { type: 'STRING' }
+            },
             required: ['shape']
           }
         },
@@ -541,7 +427,7 @@
     }];
 
     async function executeTeacherAction(name, args = {}) {
-      appendTranscript('Tool', `[Tool: ${name}] ${JSON.stringify(args)}`, true);
+      appendTranscript('Tool', `[Tool: ${name}] ${args.action || args.mode || args.shape || args.type || ''}`, true);
       try {
         switch (name) {
           case 'show_3d_object': {
@@ -566,13 +452,13 @@
             const rec = await world.spawnObject({
               type: args.type || 'water_container',
               object_id: args.object_id,
+              parts: args.parts,
               position: [0.15, 1.18, -1.05],
               animation: 'smoke_reveal',
-              waterFill: args.waterFill ?? 0.4,
+              waterFill: args.waterFill ?? 0.45,
               dimensions: (args.length || args.width || args.height) ? { length: args.length, width: args.width, height: args.height } : undefined
             }, handPos);
             lastSpawnedId = rec.id;
-            vfx.highlightObject(rec.object, true, { color: 0xffe066 });
             if (rec.type === 'water_container') vfx.showMeasurements(rec.object, rec.dims, { unit: 'dm' });
             teacher.pointAt(rec.object.position, 'right', 3.0);
             return { ok: true, object_id: rec.id, type: rec.type };
@@ -580,13 +466,14 @@
           case 'write_board': {
             world.setSmartboardVisible(true);
             if (args.mode === 'clear') world.smartboard.clear(args.title || 'السبورة الذكية', args.lines || []);
-            else if (args.mode === 'formula') world.smartboard.drawFormula(args.formula || 'V = ل × ع × إ', args.subtitle || '');
+            else if (args.mode === 'formula') world.smartboard.drawFormula(args.formula || 'الحجم = الطول × العرض × الارتفاع', args.subtitle || '');
             else world.smartboard.write(args.title || currentTopic, args.lines || []);
             teacher.focusBoard(world.smartboard.getWorldPoint(0, 0.1), 4.0);
             return { ok: true };
           }
           case 'draw_air': {
-            spawnAirStroke(args.shape || 'circle');
+            const pts = world.drawAir({ shape: args.shape || 'circle', color: args.color || '#7ce3c4', duration: 2.3 });
+            teacher.drawPath(pts, 2.3);
             return { ok: true, shape: args.shape || 'circle' };
           }
           case 'move_teacher': {
@@ -607,35 +494,28 @@
           }
           default: return { ok: false, error: 'Unknown tool: ' + name };
         }
-      } catch (e) {
-        return { ok: false, error: e.message };
-      }
+      } catch (e) { return { ok: false, error: e.message }; }
     }
 
     // =========================================================================
     // 4. GEMINI LIVE 1 WEBSOCKET + HALF-DUPLEX ECHO SHIELD
     // =========================================================================
     function base64ToFloat32PCM16(b64) {
-      const binStr = atob(b64);
-      const bytes = new Uint8Array(binStr.length);
+      const binStr = atob(b64), bytes = new Uint8Array(binStr.length);
       for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-      const view = new DataView(bytes.buffer);
-      const samples = new Float32Array(bytes.length >> 1);
+      const view = new DataView(bytes.buffer), samples = new Float32Array(bytes.length >> 1);
       for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
       return samples;
     }
 
     function float32ToBase64PCM16(float32, srcRate, dstRate = 16000) {
-      const ratio = srcRate / dstRate;
-      const outLen = Math.max(1, Math.floor(float32.length / ratio));
-      const buf = new ArrayBuffer(outLen * 2);
-      const dv = new DataView(buf);
+      const ratio = srcRate / dstRate, outLen = Math.max(1, Math.floor(float32.length / ratio));
+      const buf = new ArrayBuffer(outLen * 2), dv = new DataView(buf);
       for (let i = 0; i < outLen; i++) {
         const s = THREE.MathUtils.clamp(float32[Math.floor(i * ratio)] || 0, -1, 1);
         dv.setInt16(i * 2, s < 0 ? s * 32768 : s * 32767, true);
       }
-      const bytes = new Uint8Array(buf);
-      let bin = '';
+      const bytes = new Uint8Array(buf); let bin = '';
       for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
       return btoa(bin);
     }
@@ -643,7 +523,7 @@
     class GeminiLiveSession {
       constructor() {
         this.ws = null; this.setupDone = false; this.speechSessionId = 0;
-        this.keepaliveTimer = null; this.micStream = null; this.micCtx = null; this.micNode = null; this.micEnabled = false;
+        this.micStream = null; this.micCtx = null; this.micNode = null; this.micEnabled = false;
       }
       isConnected() { return !!(this.ws && this.ws.readyState === WebSocket.OPEN && this.setupDone); }
 
@@ -658,8 +538,7 @@
         say('جاري الاتصال...');
 
         await new Promise((resolve, reject) => {
-          const ws = new WebSocket(endpoint);
-          this.ws = ws;
+          const ws = new WebSocket(endpoint); this.ws = ws;
           ws.onopen = () => {
             ws.send(JSON.stringify({
               setup: {
@@ -669,15 +548,14 @@
                   speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice || 'Puck' } } }
                 },
                 systemInstruction: { parts: [{ text: systemInstruction }] },
-                inputAudioTranscription: {},
-                outputAudioTranscription: {},
+                inputAudioTranscription: {}, outputAudioTranscription: {},
                 tools: GEMINI_TOOLS
               }
             }));
           };
           ws.onerror = () => reject(new Error('WebSocket connection failed.'));
           ws.onclose = ev => {
-            this.setupDone = false; clearInterval(this.keepaliveTimer);
+            this.setupDone = false;
             document.querySelector('#connectLiveBtn').classList.remove('active');
             document.querySelector('#connectLiveBtn').textContent = 'Connect Teacher AI';
             if (ev.code !== 1000) say(`انقطع الاتصال (${ev.code}).`);
@@ -689,8 +567,7 @@
               this.setupDone = true; lastStudentActivityMs = performance.now(); lastTeacherEndMs = performance.now(); silenceNudgeCount = 0;
               document.querySelector('#connectLiveBtn').classList.add('active');
               document.querySelector('#connectLiveBtn').textContent = 'Teacher AI: Live';
-              say('الأستاذ متصل!');
-              resolve(); return;
+              say('الأستاذ متصل!'); resolve(); return;
             }
             await this._handleServerMessage(msg);
           };
@@ -717,8 +594,7 @@
           }
           if (sc.turnComplete) {
             await teacher.finishStreamingSpeech(this.speechSessionId);
-            lastTeacherEndMs = performance.now();
-            echoShieldUntilMs = performance.now() + 750;
+            lastTeacherEndMs = performance.now(); echoShieldUntilMs = performance.now() + 750;
           }
         }
         if (msg.toolCall?.functionCalls?.length) {
@@ -744,10 +620,7 @@
         const proc = ctx.createScriptProcessor(2048, 1, 1);
         proc.onaudioprocess = ev => {
           if (!this.isConnected() || !this.micEnabled) return;
-          // Half-duplex echo shield: blocks phone speaker from triggering self-interruption / repeating!
-          if (document.querySelector('#echoShieldOn').checked && (teacher.isSpeaking || performance.now() < echoShieldUntilMs)) {
-            return;
-          }
+          if (document.querySelector('#echoShieldOn').checked && (teacher.isSpeaking || performance.now() < echoShieldUntilMs)) return;
           const samples = ev.inputBuffer.getChannelData(0);
           let sq = 0; for (let i = 0; i < samples.length; i += 4) sq += samples[i] * samples[i];
           if (Math.sqrt(sq / (samples.length / 4)) > 0.04) markStudentActive();
@@ -764,35 +637,30 @@
         if (this.micCtx) { this.micCtx.close().catch(() => {}); this.micCtx = null; }
         if (this.micStream) { this.micStream.getTracks().forEach(t => t.stop()); this.micStream = null; }
       }
-      disconnect() {
-        this.stopMic(); clearInterval(this.keepaliveTimer);
-        if (this.ws) { try { this.ws.close(1000); } catch {} this.ws = null; }
-        this.setupDone = false;
-      }
+      disconnect() { this.stopMic(); if (this.ws) { try { this.ws.close(1000); } catch {} this.ws = null; } this.setupDone = false; }
     }
 
     const liveClient = new GeminiLiveSession();
 
     setInterval(() => {
       if (!document.querySelector('#proactiveOn').checked || !liveClient.isConnected() || teacher.isSpeaking) return;
-      const now = performance.now();
-      const quietSince = Math.max(lastStudentActivityMs, lastTeacherEndMs);
+      const now = performance.now(), quietSince = Math.max(lastStudentActivityMs, lastTeacherEndMs);
       const waitMs = silenceNudgeCount === 0 ? 11000 : silenceNudgeCount === 1 ? 20000 : 30000;
       if (now - quietSince >= waitMs) {
         silenceNudgeCount++; lastTeacherEndMs = now;
-        liveClient.sendTextTurn(`[صمت] التلميذ ساكت! بادر بجملة قصيرة مرحة بالدارجة، واستعمل أداة بصرية (show_3d_object أو draw_air) ثم اسأل سؤالاً سهلاً!`);
+        liveClient.sendTextTurn(`[صمت] التلميذ ساكت! بادر بجملة قصيرة مرحة بالدارجة، واستعمل show_3d_object أو draw_air ثم اسأل سؤالاً سهلاً!`);
       }
     }, 2000);
 
     // =========================================================================
-    // 5. VERIFICATION DEMO + UI BINDINGS
+    // 5. DEMOS & UI BINDINGS
     // =========================================================================
     async function runVolumeVerificationDemo() {
       try {
         world.clearAllObjects();
-        await executeTeacherAction('write_board', { mode: 'write', title: 'قياس الحجم — متوازي المستطيلات', lines: ['الحجم هو الفضاء اللي يعمره الجسم.', 'المس الخزان باش تشوفو من كل جهة!'] });
+        await executeTeacherAction('write_board', { mode: 'write', title: 'قياس الحجم — متوازي المستطيلات', lines: ['الحجم هو الفضاء اللي يعمره الجسم.', 'المس الخزان وشوف الماء يتحرك!'] });
         await new Promise(r => setTimeout(r, 900));
-        await executeTeacherAction('draw_air', { shape: 'rectangle' });
+        await executeTeacherAction('draw_air', { shape: 'rectangle', color: '#7ce3c4' });
         await new Promise(r => setTimeout(r, 900));
         const sp = await executeTeacherAction('show_3d_object', { action: 'spawn', type: 'water_container', object_id: 'volume_tank_01', waterFill: 0.15 });
         await new Promise(r => setTimeout(r, 1500));
@@ -804,6 +672,7 @@
       } catch (e) { fail(e); }
     }
 
+    document.querySelector('#testShoeBtn').onclick = () => executeTeacherAction('show_3d_object', { action: 'spawn', type: 'shoe', object_id: 'mom_shoe_demo' });
     document.querySelector('#repoUrlInput').value = APP_CONFIG.repoBaseUrl;
     document.querySelector('#proxyUrlInput').value = APP_CONFIG.geminiProxyWsUrl;
     document.querySelector('#toolbarToggle').onclick = () => document.querySelector('#panel').classList.toggle('hidden');
@@ -939,7 +808,6 @@
       teacher.update(dt, elapsed, _camPos);
       world.update(dt, elapsed);
       vfx.update(dt, elapsed);
-      updateAirStrokes(dt);
       renderer.render(scene, camera);
     });
 
