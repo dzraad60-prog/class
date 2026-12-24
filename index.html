@@ -1000,7 +1000,8 @@ CRITICAL RULES:
       try {
         const f = document.querySelector('#glb').files?.[0];
         if (!f) throw new Error('Choose a GLB file first.');
-        const gltf = await new Promise((res, rej) => gltfLoader.parse((await f.arrayBuffer()).slice(0), '', res, rej));
+        const bytes = (await f.arrayBuffer()).slice(0);
+        const gltf = await new Promise((res, rej) => gltfLoader.parse(bytes, '', res, rej));
         if (activeExtraGlb) scene.remove(activeExtraGlb);
         activeExtraGlb = gltf.scene; activeExtraGlb.position.set(0.6, 0, -1.2);
         scene.add(activeExtraGlb);
