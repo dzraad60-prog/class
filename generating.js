@@ -566,6 +566,11 @@ export function createClothObject(matLib, {
           pos[ia] += dxC * diff * wA; pos[ia + 1] += dyC * diff * wA; pos[ia + 2] += dzC * diff * wA;
           pos[ib] -= dxC * diff * wB; pos[ib + 1] -= dyC * diff * wB; pos[ib + 2] -= dzC * diff * wB;
         }
+        const body = mesh.userData.body; // cloth slides around the teacher instead of passing through
+        if (body) for (let i = 0; i < count; i++) {
+          const x = pos[i * 3] - body.x, z = pos[i * 3 + 2] - body.z, d = Math.hypot(x, z);
+          if (d < 0.36 && d > 1e-4 && pos[i * 3 + 1] < 1.85) { pos[i * 3] = body.x + x / d * 0.36; pos[i * 3 + 2] = body.z + z / d * 0.36; }
+        }
         for (let i = 0; i < count; i++) if (pos[i * 3 + 1] < 0.015) pos[i * 3 + 1] = 0.015;
       }
       }

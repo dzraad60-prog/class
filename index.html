@@ -394,6 +394,10 @@
     }
 
     const TOOL_DECLARATIONS = [
+      { name: 'board_card', description: 'درس على السبورة: عنوان، 2 إلى 4 أسطر قصيرة، وصورة (رموز إيموجي). استعمله مع كل فكرة جديدة.',
+        parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, points: { type: 'ARRAY', items: { type: 'STRING' } }, picture: { type: 'STRING' } }, required: ['title', 'points', 'picture'] } },
+      { name: 'board_quiz', description: 'تمرين أو اختبار سريع على السبورة بثلاثة اختيارات. بعده اقرأ السؤال وانتظر الجواب ثم صحح.',
+        parameters: { type: 'OBJECT', properties: { question: { type: 'STRING' }, options: { type: 'ARRAY', items: { type: 'STRING' } }, picture: { type: 'STRING' } }, required: ['question', 'options'] } },
       { name: 'show_demo', description: 'اعرض محاكاة حية: ماء، أو قماش، أو ارسم شكلاً في الهواء بيدك. استعمله كلما ذكرت ذلك أو طلبه التلميذ.',
         parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', description: 'water | cloth | draw' }, shape: { type: 'STRING', description: 'circle | triangle | square | star | wave' } }, required: ['kind'] } },
       {
@@ -654,6 +658,8 @@
             teacher.focusBoard(world.smartboard.getWorldPoint(0, 0.1), 3.0);
             return { ok: true };
           }
+          case 'board_card': return boardShow(args.title, args.points, args.picture);
+          case 'board_quiz': return boardShow(args.question, (args.options || []).map((o, i) => `${i + 1}) ${o}`), args.picture || '❓', true);
           case 'show_demo': return showDemo(args.kind, args.shape);
           case 'draw_air_curve': {
             const ptsIn = Array.isArray(args.points)
@@ -1122,6 +1128,7 @@
         const proc = new AudioWorkletNode(ctx, 'mic');
         let echoFloor = 0.01, loud = 0;
         const preroll = [];
+        let noise = 0.008, voiced = 0;
 
         proc.port.onmessage = ev => {
           if (!this.isConnected() || !this.micEnabled) return;
@@ -1143,7 +1150,10 @@
             return;
           }
           loud = 0; preroll.length = 0;
-          if (rms > 0.015) markStudentActive();
+          // room noise must not count as the child speaking
+          noise = rms < noise * 2.5 ? noise * 0.95 + rms * 0.05 : noise * 1.003;
+          voiced = rms > Math.max(0.025, noise * 3) ? voiced + 1 : 0;
+          if (voiced >= 4) markStudentActive();
           this._sendAudioAppend(b64);
         };
         source.connect(proc); proc.connect(ctx.destination);
@@ -1176,12 +1186,30 @@
 
     const liveClient = new GeminiLiveSession();
 
+    const covered = []; let cardAtMs = -1e9;
+    function boardShow(title = '', lines = [], picture = '', quiz = false) {
+      if (covered.includes(title)) return { ok: false, error: 'سبق عرضه. اختر فكرة أو سؤالاً مختلفاً.' };
+      covered.push(title); cardAtMs = performance.now();
+      const b = world.smartboard, x = b.ctx, W = b.canvas.width;
+      world.setSmartboardVisible(true);
+      x.fillStyle = '#0f2e26'; x.fillRect(0, 0, W, b.canvas.height);
+      x.direction = 'rtl'; x.textAlign = 'right'; x.textBaseline = 'middle';
+      x.fillStyle = quiz ? '#fbbf24' : '#7ce3c4'; x.font = 'bold 46px Cairo, Tahoma, sans-serif';
+      x.fillText(title, W - 40, 60, W - 80);
+      x.fillStyle = '#ffffff'; x.font = '38px Cairo, Tahoma, sans-serif';
+      (lines || []).slice(0, 4).forEach((l, i) => x.fillText(l, W - 40, 160 + i * 90, W * 0.66));
+      x.textAlign = 'center'; x.font = '110px sans-serif';
+      x.fillText(picture, W * 0.16, 290, W * 0.28);
+      b.texture.needsUpdate = true;
+      return { ok: true, waitForAnswer: quiz };
+    }
+
     function showDemo(kind, shape = 'circle') {
       const at = (x, y, z) => teacher.root.localToWorld(new THREE.Vector3(x, y, z));
       teacher.root.updateMatrixWorld(true);
       if (kind === 'water' || kind === 'cloth') {
         if (world.getObject('demo')) world.removeObject('demo', false);
-        const p = at(0.8, kind === 'water' ? 1.05 : 1.75, 0.3);
+        const p = at(0.95, kind === 'water' ? 1.05 : 1.75, 0.3);
         world.spawnObject({ id: 'demo', type: kind === 'water' ? 'water_container' : 'cloth', position: p.toArray(), waterFill: 0.65 });
       } else {
         const n = { triangle: 3, square: 4, star: 5 }[shape] || 40, pts = [];
@@ -1198,13 +1226,13 @@
       return { ok: true };
     }
 
-    const STEPS = [['draw', 'triangle'], ['water'], ['ask'], ['draw', 'circle'], ['cloth'], ['ask'], ['draw', 'wave'], ['draw', 'star']];
+    const STEPS = [['card'], ['water'], ['quiz'], ['card'], ['draw', 'triangle'], ['exercise'], ['card'], ['cloth'], ['quiz']];
     const NAMES = { triangle: 'مثلثاً', circle: 'دائرة', wave: 'موجة', star: 'نجمة', water: 'حوض ماء', cloth: 'قطعة قماش' };
     let stepNo = 0, boardTurn = '';
     setInterval(() => {
       if (!liveClient.isConnected()) return;
       const last = (liveClient.lastTurn || '').trim();
-      if (last && last !== boardTurn) { // the board always shows what was just explained
+      if (last && last !== boardTurn && performance.now() - cardAtMs > 30000) { // the board always shows what was just explained
         boardTurn = last;
         const lines = (last.match(/.{1,34}(\s|$)|\S+/g) || []).slice(0, 4).map(s => s.trim());
         world.setSmartboardVisible(true); world.smartboard.write(currentTopic, lines);
@@ -1214,12 +1242,14 @@
       if (liveClient.awaitingTurnResponse && now - (liveClient.sentAtMs || 0) > 15000) liveClient.awaitingTurnResponse = false;
       if (teacher.isAudioPlaying() || liveClient.awaitingTurnResponse || liveClient.toolBusy) return;
       const asked = /[؟?]/.test(last.slice(-80));
-      const wait = silenceNudgeCount >= 8 ? 40000 : asked ? 12000 : 5000;
+      const wait = silenceNudgeCount >= 10 ? 15000 : asked ? 8000 : 3500;
       if (now - Math.max(lastStudentActivityMs, lastTeacherEndMs) < wait) return;
       silenceNudgeCount++; lastTeacherEndMs = now;
       if (asked && silenceNudgeCount === 1) return liveClient.sendTextTurn('[التلميذ لم يجب] أعط تلميحاً قصيراً جديداً.');
       const [kind, shape] = STEPS[stepNo++ % STEPS.length];
-      if (kind === 'ask') return liveClient.sendTextTurn('[واصل] اطرح سؤالاً جديداً مختلفاً عن كل ما سبق ثم انتظر الجواب.');
+      const old = covered.slice(-12).join('، ');
+      if (kind === 'card') return liveClient.sendTextTurn(`[فكرة جديدة رقم ${stepNo}] استدع board_card الآن ثم اشرحها بجملتين. ممنوع هذه العناوين: ${old}`);
+      if (kind === 'quiz' || kind === 'exercise') return liveClient.sendTextTurn(`[${kind === 'quiz' ? 'اختبار سريع' : 'تمرين تطبيقي'} رقم ${stepNo}] استدع board_quiz الآن بسؤال جديد ثم انتظر الجواب. ممنوع: ${old}`);
       showDemo(kind, shape);
       liveClient.sendTextTurn(`[أنت الآن تعرض ${NAMES[shape || kind]} أمام التلميذ] اربطها بالدرس بمعلومة جديدة في جملة واحدة. لا تستدع show_demo ولا تعد ما قلته.`);
     }, 400);
@@ -1455,6 +1485,12 @@
       camera.getWorldPosition(_camPos);
       teacher.update(dt, elapsed, _camPos);
       world.update(dt, elapsed);
+      for (const rec of world.objects.values()) { // keep objects outside the teacher's body
+        if (rec.cloth) { rec.cloth.mesh.userData.body = teacher.root.position; continue; }
+        if (rec.grabbedBy || !rec.object) continue;
+        const p = rec.object.position, c = teacher.root.position, x = p.x - c.x, z = p.z - c.z, d = Math.hypot(x, z), min = 0.3 + Math.min(0.4, rec.gripRadius || 0.25);
+        if (d < min) { p.x = c.x + (d > 1e-3 ? x / d : 1) * min; p.z = c.z + (d > 1e-3 ? z / d : 0) * min; }
+      }
       vfx.update(dt, elapsed);
       renderer.render(scene, camera);
     });

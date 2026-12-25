@@ -520,7 +520,7 @@ function spring(st, key, target, dt) {
 }
 
 const drift = (t, s) => Math.sin(t * 0.65 + s) * 0.55 + Math.sin(t * 1.19 + s * 2.1) * 0.3 + Math.sin(t * 1.97 + s * 3.7) * 0.15;
-const copyState = m => ({ t: m.t, x: { ...m.x }, v: { ...m.v } });
+const copyState = m => ({ t: m.t, x: { ...m.x }, v: { ...m.v }, q: m.q });
 
 function basisRotationBetween(u0, b0, u1, b1) {
   const n0 = new THREE.Vector3().crossVectors(u0, b0).normalize();
@@ -542,7 +542,7 @@ function solve2BoneArmIK(shoulderPos, targetLocal, u1_0, b1_0, u2_0, b2_0, L1, L
   const D = targetLocal.clone().sub(shoulderPos);
   const rawDist = D.length();
   const dir = rawDist > 1e-4 ? D.divideScalar(rawDist) : new THREE.Vector3(0, 0, 1);
-  const d = THREE.MathUtils.clamp(rawDist, Math.abs(L1 - L2) + 0.05, (L1 + L2) * 0.985);
+  const d = THREE.MathUtils.clamp(rawDist, Math.abs(L1 - L2) + 0.05, (L1 + L2) * 0.93);
 
   const cosA = THREE.MathUtils.clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
   const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
@@ -582,11 +582,14 @@ function poseBody(skel, Dt, st, sdt, o) {
     const sh = fk(ix('upperarm_' + s)), len = skel.armRest['L1' + s.toUpperCase()] + skel.armRest['L2' + s.toUpperCase()];
     need = Math.max(need, sh.y - target.y - len * 0.65, target.clone().sub(sh).dot(fwd) - len * 0.9);
   }
-  const bend = spring(st, 'crouch', THREE.MathUtils.clamp(need, 0, 0.55), sdt);
+  const bend = spring(st, 'crouch', THREE.MathUtils.clamp(need, 0, 0.35), sdt);
   off.y -= bend * 0.6;
   const w = o.walk, gait = st.x.wd || 0, amp = w ? THREE.MathUtils.clamp(Math.min(gait, w.len - gait) / 0.3, 0, 1) : 0;
-  if (iS !== undefined) setRot(iS, new THREE.Quaternion().setFromAxisAngle(side, bend * 1.1 + amp * 0.05)
-    .multiply(new THREE.Quaternion().setFromAxisAngle(up, amp * 0.07 * Math.cos(gait / (w?.cycle || 1) * Math.PI * 2))).multiply(Dt[iS]));
+  for (const name of ['spine_01', 'spine_02', 'spine_03']) { // lean is shared along the back, not one hinge
+    const i = ix(name); if (i === undefined) continue;
+    setRot(i, new THREE.Quaternion().setFromAxisAngle(side, (bend * 0.7 + amp * 0.05) / 3)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(up, amp * 0.025 * Math.cos(gait / (w?.cycle || 1) * Math.PI * 2))).multiply(Dt[i]));
+  }
 
   // 2. Legs: during stance a foot moves back exactly as fast as the body moves forward.
   const legs = [];
@@ -595,6 +598,10 @@ function poseBody(skel, Dt, st, sdt, o) {
     if (a === undefined || b === undefined || c === undefined) continue;
     const goal = V(c).clone(), L1 = V(b).distanceTo(V(a)), L2 = V(c).distanceTo(V(b));
     let pitch = 0;
+    if (amp === 0 && st.x.yaw !== undefined) { // planted feet stay put in the world while the body turns
+      goal.applyAxisAngle(up, st.x['f' + s] - st.x.yaw);
+      const p = st.x['p' + s]; if (p < 1) goal.addScaledVector(up, Math.sin(Math.PI * p) * 0.08);
+    }
     if (amp > 0) {
       const C = (L1 + L2) * 1.3, p = (gait / C + shift) % 1;
       w.cycle = C;
@@ -634,11 +641,18 @@ function poseBody(skel, Dt, st, sdt, o) {
     setRot(L, Dt[L].clone().slerp(ik.qLower, k));
     if (Hn !== undefined) setRot(Hn, Dt[Hn].clone().slerp(ik.qLower, k * 0.85));
   }
+  for (const [s] of arms) { // elbows are never locked straight, whatever the source animation does
+    const U = ix('upperarm_' + s), L = ix('lowerarm_' + s), H = ix('hand_' + s);
+    if (U === undefined || L === undefined || H === undefined) { if (!skel.warned) { skel.warned = true; console.warn('Arm bones not found. Skeleton joints:', skel.tgtOrder.map(n => skel.nodes[n].name)); } continue; }
+    const u1 = fk(L).sub(fk(U)).normalize(), u2 = fk(H).sub(fk(L)).normalize(), ang = u1.angleTo(u2);
+    const axis = u2.clone().cross(fwd.clone().addScaledVector(up, 0.4)).normalize();
+    if (ang < 0.45) setRot(L, new THREE.Quaternion().setFromAxisAngle(axis, 0.45 - ang).multiply(Dt[L]));
+  }
   return { dx: off.x, dy: off.y, fk, isLeg: i => legs.some(g => under(i, g.a)) };
 }
 
 export function* buildCombinedClip(skel, {
-  draw = null,
+  draw = null, turn = null,
   walk = null,
   from = null,
   fbxCtx = null, fbxTimeOffset = 0, fbxRate = 1, face = null, duration = 2.6, fps = 24,
@@ -711,6 +725,17 @@ export function* buildCombinedClip(skel, {
       st.x.wd = Math.min(walk.len, st.x.wd + st.x.wv * sdt);
     } else st.x.wd = st.x.wv = 0;
     walkSpeedNorm = walk ? st.x.wv / walk.speed : 0;
+    if (turn) {
+      const x = st.x, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+      if (x.yid !== turn.id) Object.assign(x, { yid: turn.id, yaw: turn.from, fl: turn.from, fr: turn.from, step: x.step, pl: 1, pr: 1 });
+      x.yaw += THREE.MathUtils.clamp(wrap(turn.goal - x.yaw) * 2.5, -1.6, 1.6) * sdt;
+      const el = Math.abs(wrap(x.yaw - x.fl)), er = Math.abs(wrap(x.yaw - x.fr));
+      if (!walk && x.pl >= 1 && x.pr >= 1 && Math.max(el, er) > 0.25) { const k = el > er ? 'l' : 'r'; x['p' + k] = 0; x['s' + k] = x['f' + k]; }
+      for (const k of ['l', 'r']) {
+        if (walk) x['f' + k] = x.yaw;
+        else if (x['p' + k] < 1) { const p = x['p' + k] = Math.min(1, x['p' + k] + sdt / 0.28); x['f' + k] = x['s' + k] + wrap(x.yaw - x['s' + k]) * p * p * (3 - 2 * p); }
+      }
+    }
 
     if (fbxCtx) {
       const tAbs = t * fbxRate + fbxTimeOffset;
@@ -852,6 +877,15 @@ export function* buildCombinedClip(skel, {
         let cur = i;
         while (cur >= 0) { if (cur === hi) { Dt[i].premultiply(dHead); break; } if (cur === ni) { Dt[i].premultiply(dNeck); break; } cur = skel.parentIdx[cur]; }
       }
+    }
+
+    if (body) { // every joint eases from the pose actually on screen, so clip changes never pop
+      const q = new Float32Array(J * 4), k = st.q ? 1 - Math.exp(-sdt * 10) : 1;
+      for (let i = 0; i < J; i++) {
+        if (st.q && !body.isLeg(i) && skel.tgtOrder[i] !== pelvisN) Dt[i].copy(_qTmp.fromArray(st.q, i * 4).slerp(Dt[i], k));
+        Dt[i].toArray(q, i * 4);
+      }
+      st.q = q;
     }
 
     if (prevEndD && t < blendDuration) {
@@ -1098,7 +1132,7 @@ export class TeacherController {
       draw: d ? { at: this.bodyClock - d.t0, dur: d.dur, pts: d.pts.map(p => this._worldToTeacherLocal(p)) } : null,
       from, walk: this.isWalking ? this.walk : null, fbxCtx: motion?.ctx || this.activeFbx?.ctx || null, fbxTimeOffset: motion ? motion.offset : at, fbxRate: motion?.rate || 1, face, duration, fps, clipName,
       isSpeaking: this.isSpeaking, walkSpeedNorm: walkNorm, turnRate: this.turnRate,
-      gesture: this.gesture, prevEndD: this._lastEndD,
+      gesture: this.gesture, prevEndD: null, turn: { id: this._turnId || 1, from: this.root.rotation.y, goal: this.targetYaw },
       ikTargetR: ikLocalR, ikTargetL: ikLocalL, headLookLocal
     });
     // Time-sliced: at most ~5 ms of animation work before letting the page render again.
@@ -1204,7 +1238,7 @@ export class TeacherController {
     const dx = t.x - this.root.position.x, dz = t.z - this.root.position.z;
     if (dx * dx + dz * dz > 1e-4) {
       this.targetYaw = Math.atan2(dx, dz) + THREE.MathUtils.degToRad(this.yawOffsetDeg);
-      if (imm) this.root.rotation.y = this.targetYaw;
+      if (imm) { this.root.rotation.y = this.targetYaw; this._turnId = (this._turnId || 1) + 1; }
     }
   }
 
@@ -1214,7 +1248,7 @@ export class TeacherController {
     this.walkTarget = t; this.walkEndLookAt = lookAtPos || null; this.walkSpeed = speed;
     const d = t.clone().sub(this.root.position).setY(0), len = d.length(); d.normalize();
     const turn = Math.atan2(Math.sin(Math.atan2(d.x, d.z) - this.root.rotation.y), Math.cos(Math.atan2(d.x, d.z) - this.root.rotation.y));
-    this.walk = { id: (this.walk?.id || 0) + 1, from: this.root.position.clone(), dir: d, len, speed: Math.min(speed, 0.8), delay: 0.1 + Math.abs(turn) / 2.4 };
+    this.walk = { id: (this.walk?.id || 0) + 1, from: this.root.position.clone(), dir: d, len, speed: Math.min(speed, 0.8), delay: 0.1 + Math.abs(turn) / 1.6 };
     this.isWalking = true; this._clipRebuildNeeded = true; this._nextIdleClip = null;
   }
 
@@ -1316,17 +1350,6 @@ export class TeacherController {
       if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > 0.35) this.faceToward(this.studentHeadWorld, false);
     }
 
-    if (this.isSpeaking && !this.isWalking && !this.heldObject) {
-      this._strollIn = (this._strollIn ?? 3) - safeDt;
-      if (this._strollIn <= 0) {
-        this._strollIn = 8 + Math.random() * 6;
-        this._home ??= this.root.position.clone();
-        if (this._home.distanceTo(this.root.position) > 1) this._home.copy(this.root.position);
-        const spot = this._home.clone(); spot.x += (Math.random() - 0.5) * 1.4; spot.z += (Math.random() - 0.5) * 0.6;
-        this.walkTo(spot, { lookAtPos: this.studentHeadWorld, speed: 0.6 });
-      }
-    }
-
     if (this.isWalking && this.walk) {
       const w = this.walk, g = this._seg;
       let dist = null;
@@ -1344,16 +1367,16 @@ export class TeacherController {
       }
     }
 
-    let yawDiff = this.targetYaw - this.root.rotation.y;
-    while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
-    while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-    const prevTurn = Math.abs(this.turnRate) > 0.35;
-    this.turnRate = THREE.MathUtils.clamp(yawDiff * 1.4, -1, 1);
-    const nowTurn = Math.abs(this.turnRate) > 0.35;
-    if (nowTurn !== prevTurn && !this.isSpeaking) this._clipRebuildNeeded = true;
-    this._yawVel = (this._yawVel || 0) + (yawDiff * 12 - (this._yawVel || 0) * 7.2) * safeDt;
-    this._yawVel = THREE.MathUtils.clamp(this._yawVel, -2.4, 2.4);
-    this.root.rotation.y += this._yawVel * safeDt;
+    const g = this._seg;
+    if (g && g.states[0].x.yaw !== undefined) {
+      const f = THREE.MathUtils.clamp((this.bodyClock - g.start) * g.fps, 0, g.states.length - 1), i = Math.floor(f);
+      const a = g.states[i].x.yaw, b = g.states[Math.min(i + 1, g.states.length - 1)].x.yaw;
+      this.root.rotation.y = a + (b - a) * (f - i);
+    }
+    if (this._bakedYaw === undefined || Math.abs(Math.sin((this.targetYaw - this._bakedYaw) / 2)) > 0.08) {
+      this._bakedYaw = this.targetYaw;
+      if (!this.isSpeaking) { this._clipRebuildNeeded = true; this._nextIdleClip = null; }
+    }
 
     if (this._fileAudio && this.vsplatModel) {
       if (this._fileAudio.ended) { this._fileAudio = null; this.isSpeaking = false; this.gesture = 'relax'; this._clipRebuildNeeded = true; }
