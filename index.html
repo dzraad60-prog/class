@@ -370,6 +370,7 @@
           `ALWAYS speak simple Algerian Arabic (Darja), never English, unless the lesson is English or French.`,
           glbHint,
           `Rules:`,
+          `Never repeat a greeting, sentence or example. If you did not ask a question and the child is quiet, continue with the next idea. Stop when the child speaks.`,
           `1. One or two short sentences, then stop and listen. Never repeat yourself.`,
           `2. Whenever you name a thing the child can see, or the child asks to see it, you MUST call create_3d_object (English concept, 3-6 simple parts). Never claim you showed something without calling the tool.`,
           `3. Write key words on the board with write_board in Arabic.`,
@@ -382,6 +383,7 @@
         `الدرس الآن: ${currentTopic}.`,
         glbHint,
         `قواعد إلزامية:`,
+        `لا تكرر أبداً جملة أو تحية أو مثالاً سبق. كل جواب يقدّم الدرس خطوة جديدة.`,
         `1. تكلم باللهجة الجزائرية البسيطة والمرحة. كلامك قصير ومباشر (جملة أو جملتان فقط، وممنوع تكرار نفس الكلام!). بعد كلامك اسكت فوراً لتسمع التلميذ.`,
         `2. استدعِ الأدوات أولاً ثم تكلم مرة واحدة باختصار.`,
         `3. الكتابة على السبورة (write_board) باللغة العربية دائماً (ما عدا الإنجليزية/الفرنسية للمفردات الأجنبية).`,
@@ -718,7 +720,7 @@
         this.keepaliveTimer = null;
         this.transcripts = new Map();
         this.lastAudioPacketSentMs = 0;
-        this.queue = Promise.resolve(); this.epoch = 0; this.lastToolMs = 0; this.shown = new Map();
+        this.queue = Promise.resolve(); this.epoch = 0; this.turnText = ''; this.lastTurn = ''; this.dropTurn = false; this.lastAudioInMs = 0; this.lastToolMs = 0; this.shown = new Map();
       }
 
       isDuplex() { return this.modelId === 'gemini-live-duplex-1'; }
@@ -917,6 +919,13 @@
         }
       }
 
+      _skipAudio() {
+        const now = performance.now();
+        if (this.dropTurn && now - this.lastAudioInMs > 900) this.dropTurn = false;
+        this.lastAudioInMs = now;
+        return this.dropTurn;
+      }
+
       _dispatch(ev) {
         const et = ev.event_type;
         if (et === 'output.interrupted') { this.epoch++; this._handleInteractionsEvent(ev); return; }
@@ -949,11 +958,13 @@
           if (tr && tr.parts.length) {
             appendTranscript(tr.source === 'user' ? 'التلميذ' : 'الأستاذ', tr.parts.join(''));
             if (this.isDuplex()) this._ensureVisual(tr.parts.join(''));
+            if (tr.source !== 'user') { this.lastTurn = tr.parts.join(''); teacher.intent = /[؟?]/.test(this.lastTurn) ? 'question' : ''; }
           }
           this.transcripts.delete(ev.transcript_id);
           return;
         }
         if (et === 'output.audio.append' && ev.data) {
+          if (this._skipAudio()) return;
           if (!teacher.isSpeaking) {
             this.speechSessionId = await teacher.startStreamingSpeech(24000);
             if (teacher.focusMode === 'student') teacher.faceToward(camera.position, false);
@@ -1006,9 +1017,12 @@
           }
           if (sc.outputTranscription?.text) {
             appendTranscript('الأستاذ', sc.outputTranscription.text);
+            this.turnText += sc.outputTranscription.text;
+            if (/[؟?]/.test(sc.outputTranscription.text)) teacher.intent = 'question';
           }
           for (const part of (sc.modelTurn?.parts || [])) {
             if (part.inlineData?.data && String(part.inlineData.mimeType || '').startsWith('audio/pcm')) {
+              if (this._skipAudio()) continue;
               if (!teacher.isSpeaking) {
                 this.speechSessionId = await teacher.startStreamingSpeech(24000);
                 if (teacher.focusMode === 'student') teacher.faceToward(camera.position, false);
@@ -1019,6 +1033,7 @@
             }
           }
           if (sc.turnComplete) {
+            this.dropTurn = false; this.lastTurn = this.turnText; this.turnText = '';
             await teacher.finishStreamingSpeech(this.speechSessionId);
             this.awaitingTurnResponse = false;
             const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
@@ -1101,13 +1116,21 @@
         await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
         const proc = new AudioWorkletNode(ctx, 'mic');
         let bargeInStreak = 0;
-        let zeroPacketB64 = null;
+        let zeroPacketB64 = null, echoFloor = 0.01, loud = 0;
 
         proc.port.onmessage = ev => {
           if (!this.isConnected() || !this.micEnabled) return;
           const now = performance.now();
           const samples = ev.data;
           this._sendAudioAppend(float32ToBase64PCM16(samples, ctx.sampleRate, 16000));
+          if (teacher.isAudioPlaying()) {
+            if (rms > Math.max(0.03, echoFloor * 2.5)) loud++;
+            else { loud = 0; echoFloor = echoFloor * 0.95 + rms * 0.05; }
+            if (loud >= 5) {
+              loud = 0; this.epoch++; this.dropTurn = true; this.lastAudioInMs = performance.now();
+              teacher.interruptSpeech(); markStudentActive();
+            }
+          } else loud = 0;
           let peak = 0;
           for (let i = 0; i < samples.length; i += 4) peak = Math.max(peak, Math.abs(samples[i]));
           if (peak > 0.05 && !teacher.isAudioPlaying()) markStudentActive();
@@ -1179,13 +1202,16 @@
       if (!document.querySelector('#proactiveOn').checked || !liveClient.isConnected() || liveClient.isDuplex()) return;
       if (teacher.isAudioPlaying() || liveClient.awaitingTurnResponse || liveClient.toolBusy) return;
       const now = performance.now(), quietSince = Math.max(lastStudentActivityMs, lastTeacherEndMs);
-      const waitMs = silenceNudgeCount === 0 ? 22000 : 40000;
+      const asked = /[؟?]/.test((liveClient.lastTurn || '').slice(-60));
+      const waitMs = silenceNudgeCount >= 4 ? 40000 : asked ? 12000 : 2500;
       if (now - quietSince >= waitMs) {
         silenceNudgeCount++;
         lastTeacherEndMs = now;
-        liveClient.sendTextTurn(`[صمت] التلميذ ساكت. بدون تكرار ما قلته سابقاً، اقترح فكرة جديدة عبر create_3d_object واسأل سؤالاً واحداً قصيراً!`);
+        liveClient.sendTextTurn(asked
+          ? `[التلميذ لم يجب] لا تعد السؤال بنفس الكلمات. أعط تلميحاً جديداً بمثال من الحياة.`
+          : `[واصل الدرس] انتقل إلى الفكرة التالية بمثال أو لعبة جديدة دون تكرار أي جملة قلتها، ثم اسأل سؤالاً.`);
       }
-    }, 2500);
+    }, 1000);
 
     // =========================================================================
     // 5. SPZ CLASSROOM ALIGNMENT + UI BINDINGS + AUTO-LOAD
@@ -1353,7 +1379,7 @@
         const fbxFile = document.querySelector('#fbx').files?.[0];
         if (!vFile && !teacher.vsplatModel) throw new Error('Choose a VSplat file first.');
         if (fbxFile) await teacher.loadMixamoFbxFromBytes(await fbxFile.arrayBuffer(), fbxFile.name);
-        if (vFile) await teacher.loadVsplatFromBytes(await vFile.arrayBuffer(), vFile.name);
+        if (vFile) { await teacher.loadVsplatFromBytes(await vFile.arrayBuffer(), vFile.name); if (!fbxFile) await teacher.loadMotionSet(teacher.repoBaseUrl + 'animations/'); }
       } catch (e) { fail(e); }
     };
 

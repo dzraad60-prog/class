@@ -568,7 +568,7 @@ function solve2BoneArmIK(shoulderPos, targetLocal, u1_0, b1_0, u2_0, b2_0, L1, L
 
 export function buildCombinedClip(skel, {
   from = null,
-  fbxCtx = null, fbxTimeOffset = 0, face = null, duration = 2.6, fps = 24,
+  fbxCtx = null, fbxTimeOffset = 0, fbxRate = 1, face = null, duration = 2.6, fps = 24,
   clipName = 'teacher_clip', isSpeaking = false, walkSpeedNorm = 0, turnRate = 0,
   gesture = 'relax', prevEndD = null,
   ikTargetR = null, ikTargetL = null, headLookLocal = null
@@ -619,7 +619,7 @@ export function buildCombinedClip(skel, {
     }
   }
 
-  const blendDuration = prevEndD ? 0.22 : 0;
+  const blendDuration = prevEndD ? Math.min(0.4, duration * 0.5) : 0;
   // Elbow pole vectors stay BEHIND & BELOW shoulder -> NEVER flips 180 deg!
   const poleR = new THREE.Vector3().copy(down).multiplyScalar(0.82).addScaledVector(fwd, -0.52).addScaledVector(right, 0.28).normalize();
   const poleL = new THREE.Vector3().copy(down).multiplyScalar(0.82).addScaledVector(fwd, -0.52).addScaledVector(left, 0.28).normalize();
@@ -632,7 +632,7 @@ export function buildCombinedClip(skel, {
     let pelvisDY = 0, pelvisDX = 0;
 
     if (fbxCtx) {
-      const tAbs = t + fbxTimeOffset;
+      const tAbs = t * fbxRate + fbxTimeOffset;
       const tEval = fbxCtx.fbxDuration > 1e-6 ? fbxCtx.fbxT0 + (tAbs % fbxCtx.fbxDuration) : fbxCtx.fbxT0;
       const Ws = fbxCtx.srcWorlds(fbxCtx.srcLocals(tEval));
       for (let i = 0; i < J; i++) {
@@ -649,6 +649,23 @@ export function buildCombinedClip(skel, {
         Dt[i].copy(new THREE.Quaternion().setFromUnitVectors(ci.t0, uF).multiply(new THREE.Quaternion().setFromAxisAngle(ci.t0, theta)));
       }
       pelvisDY = vsPosOf(Ws[fbxCtx.hipsI]).sub(vsPosOf(fbxCtx.srcRestW[fbxCtx.hipsI])).applyQuaternion(fbxCtx.qB).multiplyScalar(fbxCtx.scale).y;
+      for (const [target, key, iC, iU, iL, iH, cName, uName, pole, out, r, fingers] of [
+        [ikTargetR, 'ikR', idxClavR, idxUArmR, idxLArmR, idxHandR, clavR, uArmR, poleR, right, 'R', skel.fingersR],
+        [ikTargetL, 'ikL', idxClavL, idxUArmL, idxLArmL, idxHandL, clavL, uArmL, poleL, left, 'L', skel.fingersL]]) {
+        const w = spring(st, key, target ? 1 : 0, sdt);
+        if (w <= 0.02 || !target || iC === undefined || iU === undefined || iL === undefined) continue;
+        const c = skel.W0pos.get(cName), sh = c.clone().add(skel.W0pos.get(uName).clone().sub(c).applyQuaternion(Dt[iC]));
+        sh.y += pelvisDY;
+        const a = skel.armRest;
+        const ik = solve2BoneArmIK(sh, reachableTarget(sh, target, out, fwd), a['u1_0' + r], a['b1_0' + r], a['u2_0' + r], a['b2_0' + r], a['L1' + r], a['L2' + r], pole, right);
+        Dt[iU].slerp(ik.qUpper, w); Dt[iL].slerp(ik.qLower, w);
+        if (iH !== undefined) {
+          const before = Dt[iH].clone().invert();
+          Dt[iH].slerp(ik.qLower, w * 0.85);
+          const turn = Dt[iH].clone().multiply(before);
+          for (const fn of fingers) Dt[skel.orderIdx.get(fn)].premultiply(turn);
+        }
+      }
     } else if (gesture !== 'rest') {
       const stepActive = spring(st, 'step', Math.max(walkSpeedNorm, Math.min(0.45, Math.abs(turnRate) * 0.45)), sdt);
       const stepPhase = gt * (walkSpeedNorm > 0.15 ? 5.2 : 4.2);
@@ -930,19 +947,45 @@ export class TeacherController {
   }
 
   async loadMotionSet(base) {
-    const set = {};
-    for (const key of ['idle', 'talk']) {
+    const names = ['idle', 'walking', 'walkandexplain', 'explaining1', 'explaining2', 'explaining3', 'provingapoint', 'intrigue1', 'intrigue2'];
+    const set = {}, missing = [];
+    for (const key of names) {
       try {
         const res = await fetch(`${base}${key}.fbx`);
-        if (!res.ok) continue;
+        if (!res.ok) { missing.push(key); continue; }
         set[key] = retargetFbxToGlb(await this._getFBXLoader(), this.skeletonBytes, await res.arrayBuffer());
-      } catch (e) { this.onError(e); }
+      } catch (e) { missing.push(key); this.onError(e); }
     }
-    if (!set.idle && !set.talk) { this.onStatus('No animations/idle.fbx or talk.fbx: using procedural motion'); return; }
-    this.fbxSet = set;
-    this.activeFbx = { name: 'motion set', ctx: set.idle || set.talk };
+    const first = set.idle || Object.values(set)[0];
+    if (!first) { this.onStatus(`No FBX files found in ${base}`); return; }
+    this.fbxSet = set; this._motion = null;
+    this.activeFbx = { name: 'motion library', ctx: first };
     await this.refreshIdleClip();
-    this.onStatus(`Motion capture loaded: ${Object.keys(set).join(', ')}`);
+    this.onStatus(`Animations loaded: ${Object.keys(set).length}/9${missing.length ? ' • missing: ' + missing.join(', ') : ''}`);
+  }
+
+  // Picks a clip to match what the teacher is doing, and a fresh part of it each time.
+  _pickMotion(duration) {
+    if (!this.fbxSet) return null;
+    const group = this.isWalking ? (this.isSpeaking ? ['walkandexplain'] : ['walking'])
+      : !this.isSpeaking ? ['idle']
+        : this.gesture === 'point' || this.gesture === 'board' ? ['provingapoint']
+          : this.intent === 'question' ? ['intrigue1', 'intrigue2']
+            : ['explaining1', 'explaining2', 'explaining3'];
+    let m = this._motion;
+    if (!m || !group.includes(m.key) || m.used > m.hold || (!m.loops && m.at + duration * m.rate > m.ctx.fbxDuration)) {
+      const have = group.filter(k => this.fbxSet[k]);
+      const fresh = have.filter(k => k !== m?.key);
+      const pool = fresh.length ? fresh : have;
+      const key = pool[Math.floor(Math.random() * pool.length)] || 'idle';
+      const ctx = this.fbxSet[key] || this.activeFbx.ctx;
+      const loops = key === 'idle' || key.startsWith('walk');
+      const room = Math.max(0, ctx.fbxDuration - 3);
+      m = this._motion = { key, ctx, loops, at: loops ? 0 : Math.random() * room, used: 0, hold: 4 + Math.random() * 4, rate: loops ? 1 : 0.9 + Math.random() * 0.2 };
+    }
+    const out = { ctx: m.ctx, offset: m.at, rate: m.rate };
+    m.at += duration * m.rate; m.used += duration;
+    return out;
   }
 
   async loadMixamoFbxFromBytes(bytes, name = 'animation.fbx') {
@@ -994,8 +1037,9 @@ export class TeacherController {
     const headLookLocal = this._worldToTeacherLocal(lookWorld);
 
     const walkNorm = this.isWalking ? THREE.MathUtils.clamp((this._speed || 0.7) / this.walkSpeed, 0.25, 1) : 0;
+    const motion = this._pickMotion(duration);
     const res = buildCombinedClip(this.skelData, {
-      from, fbxCtx: (this.isSpeaking ? this.fbxSet?.talk : this.fbxSet?.idle) || this.activeFbx?.ctx || null, fbxTimeOffset: at, face, duration, fps, clipName,
+      from, fbxCtx: motion?.ctx || this.activeFbx?.ctx || null, fbxTimeOffset: motion ? motion.offset : at, fbxRate: motion?.rate || 1, face, duration, fps, clipName,
       isSpeaking: this.isSpeaking, walkSpeedNorm: walkNorm, turnRate: this.turnRate,
       gesture: this.gesture, prevEndD: this._lastEndD,
       ikTargetR: ikLocalR, ikTargetL: ikLocalL, headLookLocal
@@ -1203,11 +1247,11 @@ export class TeacherController {
     if (this.isSpeaking && !this.isWalking && !this.heldObject) {
       this._strollIn = (this._strollIn ?? 3) - safeDt;
       if (this._strollIn <= 0) {
-        this._strollIn = 6 + Math.random() * 4;
+        this._strollIn = 8 + Math.random() * 6;
         this._home ??= this.root.position.clone();
         if (this._home.distanceTo(this.root.position) > 1) this._home.copy(this.root.position);
         this._side = -(this._side || 1);
-        const spot = this._home.clone(); spot.x += this._side * 0.4;
+        const spot = this._home.clone(); spot.x += this._side * 0.7;
         this.walkTo(spot, { lookAtPos: this.studentHeadWorld, speed: 0.6 });
       }
     }
