@@ -124,8 +124,8 @@
     <label>Live Model &amp; Voice</label>
     <div class="row" style="margin-top:0">
       <select id="modelSelect">
-        <option value="gemini-live-1" selected>gemini-live-1 (Live Interactions • 70+ Lang + Tools)</option>
-        <option value="gemini-live-duplex-1">gemini-live-duplex-1 (Full-Duplex • Natural Overlap)</option>
+        <option value="gemini-live-1">gemini-live-1 (Live Interactions • 70+ Lang + Tools)</option>
+        <option value="gemini-live-duplex-1" selected>gemini-live-duplex-1 (Full-Duplex • Natural Overlap)</option>
         <option value="models/gemini-4-live">gemini-4-live (BidiGenerateContent Fallback)</option>
       </select>
       <select id="voiceSelect">
@@ -233,7 +233,7 @@
     import * as SparkMod from '@sparkjsdev/spark';
     import { VFXManager } from './vfx.js';
     import { InteractiveWorld } from './interactive.js';
-    import { TeacherController } from './teacher.js';
+    import { TeacherController } from './teacher.js?v=4';
 
     const STORE_KEY = 'vr_teacher_settings_v1';
     const savedCfg = (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } })();
@@ -370,7 +370,10 @@
           `ALWAYS speak simple Algerian Arabic (Darja), never English, unless the lesson is English or French.`,
           glbHint,
           `Rules:`,
-          `Never repeat a greeting, sentence or example. If you did not ask a question and the child is quiet, continue with the next idea. Stop when the child speaks.`,
+          `Teach in small new steps and never say the same sentence or ask the same question twice.`,
+          `If you did not ask a question, do not wait: keep teaching. Wait only for an answer to your question.`,
+          `For each new idea call board_card. Every few ideas call board_quiz, then wait for the answer. Use show_demo for water, cloth or drawing in the air.`,
+          `Stop as soon as the child speaks.`,
           `1. One or two short sentences, then stop and listen. Never repeat yourself.`,
           `2. Whenever you name a thing the child can see, or the child asks to see it, you MUST call create_3d_object (English concept, 3-6 simple parts). Never claim you showed something without calling the tool.`,
           `3. Write key words on the board with write_board in Arabic.`,
@@ -724,7 +727,7 @@
         this.awaitingTurnResponse = false;
         this.toolBusy = false;
         this.mode = 'interactions'; // 'interactions' | 'bidi'
-        this.modelId = 'gemini-live-1';
+        this.modelId = 'gemini-live-duplex-1';
         this.interactionId = null;
         this.keepaliveTimer = null;
         this.transcripts = new Map();
@@ -748,7 +751,11 @@
           try {
             await this._connectLiveInteractions({ apiKey, model: this.modelId, voice, systemInstruction });
           } catch (e) {
-            if (!/429|quota|rate.?limit|RESOURCE_EXHAUSTED/i.test(e.message)) throw e;
+            if (this.modelId === 'gemini-live-duplex-1' || !/429|quota|rate.?limit|RESOURCE_EXHAUSTED/i.test(e.message)) {
+              appendTranscript('System', `[${this.modelId} failed: ${e.message}]`, true);
+              say(`${this.modelId}: ${e.message}`);
+              throw e;
+            }
             appendTranscript('System', `[${this.modelId}: quota reached, using gemini-4-live]`, true);
             this.ws?.close(1000);
             this.modelId = 'gemini-4-live'; this.mode = 'bidi';
@@ -1185,6 +1192,9 @@
     }
 
     const liveClient = new GeminiLiveSession();
+    const diagBox = document.body.appendChild(document.createElement('div'));
+    diagBox.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:9999;background:#000c;color:#7f7;font:11px monospace;padding:6px;max-width:92vw;pointer-events:none;direction:ltr;white-space:pre-wrap';
+    setInterval(() => { diagBox.textContent = teacher.diag(); }, 1000);
 
     const covered = []; let cardAtMs = -1e9;
     function boardShow(title = '', lines = [], picture = '', quiz = false) {

@@ -1105,7 +1105,9 @@ export class TeacherController {
   }
 
   _bakeCompositedClip(opts) { // one bake at a time, so speech and idle never overwrite each other's state
-    return (this._bakes = (this._bakes || Promise.resolve()).catch(() => {}).then(() => this._bakeNow(opts)));
+    return (this._bakes = (this._bakes || Promise.resolve()).catch(() => {}).then(() => this._bakeNow(opts)).then(
+      clip => { this._bakeCount = (this._bakeCount || 0) + 1; this._bakeError = ''; return clip; },
+      e => { this._bakeError = String(e?.stack || e).slice(0, 300); throw e; }));
   }
 
   async _bakeNow({ track = null, duration = 2.6, fps = 24, clipName = 'teacher_clip', from = this._tail, at = this.bodyClock } = {}) {
@@ -1215,6 +1217,14 @@ export class TeacherController {
     this.faceToward(this.studentHeadWorld, false);
     this._clipRebuildNeeded = true;
     this._nextIdleClip = null;
+  }
+
+  diag() {
+    const bones = ['upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l', 'thigh_r', 'calf_r', 'foot_r', 'foot_l'];
+    const missing = this.skelData ? bones.filter(b => this.skelData.tgtByName.get(b) === undefined) : ['no skeleton'];
+    return `teacher.js v4 | vsplat: ${this.vsplatModel ? 'yes' : 'NO'} | joints: ${this.skelData?.joints?.length ?? this.skelData?.joints?.size ?? 0}`
+      + ` | missing bones: ${missing.join(',') || 'none'} | fbx: ${Object.keys(this.fbxSet || {}).length} | clips baked: ${this._bakeCount || 0}`
+      + (this._bakeError ? `\nERROR: ${this._bakeError}` : '');
   }
 
   drawPath(pts, dur = 3) {
