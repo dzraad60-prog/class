@@ -637,7 +637,8 @@ function poseBody(skel, Dt, st, sdt, o) {
   return { dx: off.x, dy: off.y, fk, isLeg: i => legs.some(g => under(i, g.a)) };
 }
 
-export function buildCombinedClip(skel, {
+export function* buildCombinedClip(skel, {
+  draw = null,
   walk = null,
   from = null,
   fbxCtx = null, fbxTimeOffset = 0, fbxRate = 1, face = null, duration = 2.6, fps = 24,
@@ -830,9 +831,13 @@ export function buildCombinedClip(skel, {
       for (let i = 0; i < J; i++) Dt[i].identity();
     }
 
-    let body = null;
+    let body = null, handGoal = ikTargetR;
+    if (draw && draw.at + t < draw.dur + 0.3) {
+      const u = THREE.MathUtils.clamp((draw.at + t) / draw.dur, 0, 1) * (draw.pts.length - 1), k = Math.floor(u);
+      handGoal = draw.pts[k].clone().lerp(draw.pts[Math.min(k + 1, draw.pts.length - 1)], u - k);
+    }
     if (gesture !== 'rest') {
-      body = poseBody(skel, Dt, st, sdt, { dx: pelvisDX + drift(gt * 0.23, 2.2) * 0.022 * (1 - walkSpeedNorm), dy: pelvisDY - 0.012, walk, ikR: ikTargetR, ikL: ikTargetL });
+      body = poseBody(skel, Dt, st, sdt, { dx: pelvisDX + drift(gt * 0.23, 2.2) * 0.022 * (1 - walkSpeedNorm), dy: pelvisDY - 0.012, walk, ikR: handGoal, ikL: ikTargetL });
       pelvisDX = body.dx; pelvisDY = body.dy;
     }
 
@@ -869,7 +874,7 @@ export function buildCombinedClip(skel, {
 
     if (body && idxHandR !== undefined && idxHandL !== undefined) { handPosR[f] = body.fk(idxHandR); handPosL[f] = body.fk(idxHandL); }
 
-    st.t = gt; states.push(copyState(st));
+    st.t = gt; states.push(copyState(st)); yield;
     const f4 = f * 4, f3 = f * 3;
     for (let i = 0; i < J; i++) {
       const n = skel.tgtOrder[i], p = skel.parentIdx[i], rq = rotArr.get(n), rt = transArr.get(n);
@@ -1065,7 +1070,11 @@ export class TeacherController {
     return this.root.worldToLocal(p);
   }
 
-  async _bakeCompositedClip({ track = null, duration = 2.6, fps = 24, clipName = 'teacher_clip', from = this._tail, at = this.bodyClock } = {}) {
+  _bakeCompositedClip(opts) { // one bake at a time, so speech and idle never overwrite each other's state
+    return (this._bakes = (this._bakes || Promise.resolve()).catch(() => {}).then(() => this._bakeNow(opts)));
+  }
+
+  async _bakeNow({ track = null, duration = 2.6, fps = 24, clipName = 'teacher_clip', from = this._tail, at = this.bodyClock } = {}) {
     if (!this.skelData) return null;
     const face = new LipSyncFace(this.skelData, {
       track,
@@ -1084,12 +1093,21 @@ export class TeacherController {
 
     const walkNorm = this.isWalking ? THREE.MathUtils.clamp((this._speed || 0.7) / this.walkSpeed, 0.25, 1) : 0;
     const motion = this._pickMotion(duration);
-    const res = buildCombinedClip(this.skelData, {
+    const d = this.drawing;
+    const gen = buildCombinedClip(this.skelData, {
+      draw: d ? { at: this.bodyClock - d.t0, dur: d.dur, pts: d.pts.map(p => this._worldToTeacherLocal(p)) } : null,
       from, walk: this.isWalking ? this.walk : null, fbxCtx: motion?.ctx || this.activeFbx?.ctx || null, fbxTimeOffset: motion ? motion.offset : at, fbxRate: motion?.rate || 1, face, duration, fps, clipName,
       isSpeaking: this.isSpeaking, walkSpeedNorm: walkNorm, turnRate: this.turnRate,
       gesture: this.gesture, prevEndD: this._lastEndD,
       ikTargetR: ikLocalR, ikTargetL: ikLocalL, headLookLocal
     });
+    // Time-sliced: at most ~5 ms of animation work before letting the page render again.
+    let step = gen.next(), t0 = performance.now();
+    while (!step.done) {
+      if (performance.now() - t0 > 5) { await new Promise(r => setTimeout(r)); t0 = performance.now(); }
+      step = gen.next();
+    }
+    const res = step.value;
     this._lastEndD = res.endD; this._tail = res.states[res.states.length - 1];
     const clip = await this.clipLoader.parseAsync(res.clipGlb);
     clip.userData = {
@@ -1105,7 +1123,7 @@ export class TeacherController {
     this._clipRebuildNeeded = false;
     this._nextIdleClip = null;
     try {
-      const dur = this.isWalking && this.walk ? Math.min(7, this.walk.delay + this.walk.len / this.walk.speed + 1.2) : 2.4 + Math.random() * 1.2;
+      const dur = this.drawing && this.bodyClock < this.drawing.t0 + this.drawing.dur ? this.drawing.dur + 0.6 : this.isWalking && this.walk ? Math.min(7, this.walk.delay + this.walk.len / this.walk.speed + 1.2) : 2.4 + Math.random() * 1.2;
       const clip = await this._bakeCompositedClip({ track: null, duration: dur, fps: 24, clipName: 'teacher_idle', from: this._stateNow() });
       if (!this.isSpeaking && clip) this._playClip(clip, { loop: false, startTime: 0 });
     } finally { this._isRebuildingClip = false; }
@@ -1165,9 +1183,10 @@ export class TeacherController {
     this._nextIdleClip = null;
   }
 
-  drawPath(pts, dur = 2.4) {
-    const m = pts?.[Math.floor(pts.length / 2)];
-    if (m) this.pointAt(m, 'right', dur);
+  drawPath(pts, dur = 3) {
+    if (!pts?.length) return;
+    this.drawing = { pts: pts.map(p => p.clone()), t0: this.bodyClock + 0.15, dur };
+    this.gesture = 'point'; this._nextIdleClip = null; this._clipRebuildNeeded = true;
   }
 
   clearIK() {
@@ -1343,7 +1362,7 @@ export class TeacherController {
       const nowA = this.audioCtx.currentTime;
       while (this._visualClipQueue.length && nowA >= this._visualClipQueue[0].startAudioTime) {
         const seg = this._visualClipQueue.shift(); this._currentVisualClip = seg;
-        this._playClip(seg.clip, { loop: false, startTime: THREE.MathUtils.clamp(nowA - seg.startAudioTime, 0, 0.1) });
+        this._playClip(seg.clip, { loop: false, startTime: THREE.MathUtils.clamp(nowA - seg.startAudioTime, 0, seg.duration) });
       }
       if (!this._activeSources.length && !this._pcmQueuedSamples && !this._visualClipQueue.length && nowA > this._streamNextPlayTime + 0.15) {
         this.isSpeaking = false;

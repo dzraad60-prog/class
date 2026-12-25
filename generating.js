@@ -293,6 +293,25 @@ export function createLiquidVessel(matLib, {
   surfMesh.renderOrder = 1;
 
   let bodyBase = null, surfBase = null;
+  const N = 33, hNow = new Float32Array(N * N), hPrev = new Float32Array(N * N);
+  let waterTime = 0, dropTime = 0;
+  const stepWaves = dt => { // real wave equation: ripples travel, reflect off the walls and fade
+    waterTime = Math.min(waterTime + dt, 0.1);
+    while (waterTime >= 1 / 60) {
+      waterTime -= 1 / 60; dropTime -= 1 / 60;
+      if (dropTime <= 0) { dropTime = 0.35 + Math.random() * 0.6; hNow[(2 + Math.random() * 29 | 0) * N + (2 + Math.random() * 29 | 0)] -= 0.014; }
+      for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+        const i = z * N + x, avg = (hNow[x ? i - 1 : i] + hNow[x < N - 1 ? i + 1 : i] + hNow[z ? i - N : i] + hNow[z < N - 1 ? i + N : i]) / 4;
+        hPrev[i] = (hNow[i] + (hNow[i] - hPrev[i]) + (avg - hNow[i]) * 1.4) * 0.992;
+      }
+      for (let i = 0; i < N * N; i++) { const v = hPrev[i]; hPrev[i] = hNow[i]; hNow[i] = v; }
+    }
+  };
+  const heightAt = (x, z) => {
+    const u = THREE.MathUtils.clamp(x / (state.L * 0.94) + 0.5, 0, 0.999) * (N - 1), v = THREE.MathUtils.clamp(z / (state.W * 0.94) + 0.5, 0, 0.999) * (N - 1);
+    const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * N + i;
+    return (hNow[k] * (1 - a) + hNow[k + 1] * a) * (1 - b) + (hNow[k + N] * (1 - a) + hNow[k + N + 1] * a) * b;
+  };
 
   function rebuild() {
     glassMesh.geometry.dispose();
@@ -312,9 +331,15 @@ export function createLiquidVessel(matLib, {
     liquidBody.geometry = bGeo;
     bodyBase = bGeo.attributes.position.array.slice();
 
-    const sGeo = state.shape === 'cylinder'
-      ? new THREE.CircleGeometry(state.L * 0.47, 24)
-      : new THREE.PlaneGeometry(state.L * 0.94, state.W * 0.94, 10, 10);
+    const round = state.shape === 'cylinder', R = state.L * 0.47;
+    const sGeo = new THREE.PlaneGeometry(round ? R * 2 : state.L * 0.94, round ? R * 2 : state.W * 0.94, 32, 32);
+    if (round) { // squeeze the square grid into a disc
+      const a = sGeo.attributes.position;
+      for (let i = 0; i < a.count; i++) {
+        const x = a.getX(i) / R, y = a.getY(i) / R;
+        a.setXY(i, x * Math.sqrt(1 - y * y / 2) * R, y * Math.sqrt(1 - x * x / 2) * R);
+      }
+    }
     sGeo.rotateX(-Math.PI / 2);
     surfMesh.geometry = sGeo;
     surfBase = sGeo.attributes.position.array.slice();
@@ -374,9 +399,10 @@ export function createLiquidVessel(matLib, {
 
         const yBottom = -state.H * 0.5 + 0.005;
         const yTopNominal = yBottom + wh;
+        stepWaves(dt);
         const waveAt = (x, z) => {
           const slosh = x * state.sloshX * 0.85 + z * state.sloshZ * 0.85;
-          const ripple = Math.sin(x * 16 + elapsed * 4.2) * 0.005 + Math.cos(z * 15 + elapsed * 3.4) * 0.004;
+          const ripple = heightAt(x, z);
           return THREE.MathUtils.clamp(slosh + ripple, -wh * 0.45, (state.H - wh) * 0.85);
         };
 
@@ -415,7 +441,7 @@ export function createLiquidVessel(matLib, {
 export function createClothObject(matLib, {
   width = 0.58, height = 0.7, color = '#3b82f6', position = new THREE.Vector3(0, 1.5, -1.0)
 } = {}) {
-  const segsX = 12, segsY = 14, cols = segsX + 1, rows = segsY + 1, count = cols * rows;
+  const segsX = 18, segsY = 22, cols = segsX + 1, rows = segsY + 1, count = cols * rows;
   const dx = width / segsX, dy = height / segsY;
   const pos = new Float32Array(count * 3), prev = new Float32Array(count * 3), pinned = new Uint8Array(count);
   const pinTargets = new Map();
@@ -449,7 +475,7 @@ export function createClothObject(matLib, {
   mesh.renderOrder = 0;
 
   const centroid = new THREE.Vector3().copy(position);
-  let activeDragIdx = -1;
+  let activeDragIdx = -1, clothTime = 0;
 
   const syncBounds = () => {
     const attr = geo.attributes.position;
@@ -505,11 +531,14 @@ export function createClothObject(matLib, {
       }
     },
     update(dt, elapsed) {
-      const h = Math.min(dt, 0.025), dt2 = h * h;
+      const h = 1 / 90, dt2 = h * h; // fixed time step: smooth at any frame rate
+      clothTime = Math.min(clothTime + dt, 3 * h);
       const windX = Math.sin(elapsed * 1.9) * 1.15 + Math.cos(elapsed * 3.7) * 0.45;
       const windZ = Math.cos(elapsed * 1.4) * 1.45 + Math.sin(elapsed * 2.9) * 0.55;
       const nrm = geo.attributes.normal.array;
 
+      while (clothTime >= h) {
+      clothTime -= h;
       for (let i = 0; i < count; i++) {
         const i3 = i * 3;
         if (pinned[i]) {
@@ -526,7 +555,7 @@ export function createClothObject(matLib, {
         prev[i3] = x; prev[i3 + 1] = y; prev[i3 + 2] = z;
       }
 
-      for (let it = 0; it < 7; it++) {
+      for (let it = 0; it < 5; it++) {
         for (const [a, b, rest, stiff] of links) {
           const ia = a * 3, ib = b * 3;
           const dxC = pos[ib] - pos[ia], dyC = pos[ib + 1] - pos[ia + 1], dzC = pos[ib + 2] - pos[ia + 2];
@@ -538,6 +567,7 @@ export function createClothObject(matLib, {
           pos[ib] -= dxC * diff * wB; pos[ib + 1] -= dyC * diff * wB; pos[ib + 2] -= dzC * diff * wB;
         }
         for (let i = 0; i < count; i++) if (pos[i * 3 + 1] < 0.015) pos[i * 3 + 1] = 0.015;
+      }
       }
       syncBounds();
     },

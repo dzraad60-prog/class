@@ -394,6 +394,8 @@
     }
 
     const TOOL_DECLARATIONS = [
+      { name: 'show_demo', description: 'اعرض محاكاة حية: ماء، أو قماش، أو ارسم شكلاً في الهواء بيدك. استعمله كلما ذكرت ذلك أو طلبه التلميذ.',
+        parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', description: 'water | cloth | draw' }, shape: { type: 'STRING', description: 'circle | triangle | square | star | wave' } }, required: ['kind'] } },
       {
         name: 'create_3d_object',
         description: 'إنشاء مجسم 3D جديد في القسم. يبحث أولاً في models/*.glb لـ concept، وإذا لم يجد ملفاً يركّب المجسم المبتكر من parts.',
@@ -652,6 +654,7 @@
             teacher.focusBoard(world.smartboard.getWorldPoint(0, 0.1), 3.0);
             return { ok: true };
           }
+          case 'show_demo': return showDemo(args.kind, args.shape);
           case 'draw_air_curve': {
             const ptsIn = Array.isArray(args.points)
               ? args.points.map(p => Array.isArray(p) ? p : [p?.x ?? 0, p?.y ?? 1.2, p?.z ?? -1.0])
@@ -1173,26 +1176,53 @@
 
     const liveClient = new GeminiLiveSession();
 
-    const recentSaid = [];
-    const IDEAS = ['قصة قصيرة', 'لغز', 'لعبة صغيرة', 'مثال من الحياة في الجزائر', 'تجربة تخيلية', 'حركة يقلدها التلميذ'];
+    function showDemo(kind, shape = 'circle') {
+      const at = (x, y, z) => teacher.root.localToWorld(new THREE.Vector3(x, y, z));
+      teacher.root.updateMatrixWorld(true);
+      if (kind === 'water' || kind === 'cloth') {
+        if (world.getObject('demo')) world.removeObject('demo', false);
+        const p = at(0.8, kind === 'water' ? 1.05 : 1.75, 0.3);
+        world.spawnObject({ id: 'demo', type: kind === 'water' ? 'water_container' : 'cloth', position: p.toArray(), waterFill: 0.65 });
+      } else {
+        const n = { triangle: 3, square: 4, star: 5 }[shape] || 40, pts = [];
+        for (let i = 0; i <= n; i++) {
+          const a = Math.PI / 2 - (shape === 'star' ? i * 2 : i) / n * Math.PI * 2;
+          pts.push(shape === 'wave' ? at(-0.55 + i / n * 0.6, 1.35 + Math.sin(i / n * Math.PI * 4) * 0.09, 0.42)
+            : at(-0.28 + Math.cos(a) * 0.2, 1.35 + Math.sin(a) * 0.2, 0.42));
+        }
+        // straight edges stay straight: add points along each side
+        const dense = n > 10 ? pts : pts.flatMap((p, i) => i < n ? [0, 0.25, 0.5, 0.75].map(f => p.clone().lerp(pts[i + 1], f)) : [p]);
+        world.drawAir({ points: dense.map(p => p.toArray()), duration: 3, hold: 8 });
+        teacher.drawPath(dense, 3);
+      }
+      return { ok: true };
+    }
+
+    const STEPS = [['draw', 'triangle'], ['water'], ['ask'], ['draw', 'circle'], ['cloth'], ['ask'], ['draw', 'wave'], ['draw', 'star']];
+    const NAMES = { triangle: 'مثلثاً', circle: 'دائرة', wave: 'موجة', star: 'نجمة', water: 'حوض ماء', cloth: 'قطعة قماش' };
+    let stepNo = 0, boardTurn = '';
     setInterval(() => {
-      if (!document.querySelector('#proactiveOn').checked || !liveClient.isConnected() || liveClient.isDuplex()) return;
-      const now = performance.now();
-      if (liveClient.awaitingTurnResponse && now - (liveClient.sentAtMs || 0) > 12000) liveClient.awaitingTurnResponse = false;
-      if (teacher.isAudioPlaying() || liveClient.awaitingTurnResponse || liveClient.toolBusy) return;
+      if (!liveClient.isConnected()) return;
       const last = (liveClient.lastTurn || '').trim();
-      if (last && recentSaid.at(-1) !== last) { recentSaid.push(last); if (recentSaid.length > 4) recentSaid.shift(); }
-      const asked = /[؟?]|(قل|قولي|جاوب|عاود|وريني|خمم|خمّم|دورك)/.test(last.slice(-80));
-      const waitMs = silenceNudgeCount >= 12 ? 30000 : asked ? 10000 : 900;
-      if (now - Math.max(lastStudentActivityMs, lastTeacherEndMs) < waitMs) return;
-      const avoid = recentSaid.join(' | ').slice(-500), idea = IDEAS[Math.floor(Math.random() * IDEAS.length)];
-      const text = asked && silenceNudgeCount === 0
-        ? `[التلميذ لم يجب] أعط تلميحاً واحداً جديداً بكلمات مختلفة.`
-        : `[التلميذ ساكت، لا تنتظر] ${asked ? 'أعط الجواب باختصار ثم ' : ''}واصل الدرس بفكرة جديدة على شكل ${idea}.`;
-      silenceNudgeCount++;
-      lastTeacherEndMs = now;
-      liveClient.sendTextTurn(`${text} ممنوع إعادة هذا الكلام: ${avoid}`);
-    }, 300);
+      if (last && last !== boardTurn) { // the board always shows what was just explained
+        boardTurn = last;
+        const lines = (last.match(/.{1,34}(\s|$)|\S+/g) || []).slice(0, 4).map(s => s.trim());
+        world.setSmartboardVisible(true); world.smartboard.write(currentTopic, lines);
+      }
+      if (!document.querySelector('#proactiveOn').checked || liveClient.isDuplex()) return;
+      const now = performance.now();
+      if (liveClient.awaitingTurnResponse && now - (liveClient.sentAtMs || 0) > 15000) liveClient.awaitingTurnResponse = false;
+      if (teacher.isAudioPlaying() || liveClient.awaitingTurnResponse || liveClient.toolBusy) return;
+      const asked = /[؟?]/.test(last.slice(-80));
+      const wait = silenceNudgeCount >= 8 ? 40000 : asked ? 12000 : 5000;
+      if (now - Math.max(lastStudentActivityMs, lastTeacherEndMs) < wait) return;
+      silenceNudgeCount++; lastTeacherEndMs = now;
+      if (asked && silenceNudgeCount === 1) return liveClient.sendTextTurn('[التلميذ لم يجب] أعط تلميحاً قصيراً جديداً.');
+      const [kind, shape] = STEPS[stepNo++ % STEPS.length];
+      if (kind === 'ask') return liveClient.sendTextTurn('[واصل] اطرح سؤالاً جديداً مختلفاً عن كل ما سبق ثم انتظر الجواب.');
+      showDemo(kind, shape);
+      liveClient.sendTextTurn(`[أنت الآن تعرض ${NAMES[shape || kind]} أمام التلميذ] اربطها بالدرس بمعلومة جديدة في جملة واحدة. لا تستدع show_demo ولا تعد ما قلته.`);
+    }, 400);
 
     // =========================================================================
     // 5. SPZ CLASSROOM ALIGNMENT + UI BINDINGS + AUTO-LOAD
