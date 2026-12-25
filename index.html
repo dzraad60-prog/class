@@ -124,8 +124,8 @@
     <label>Live Model &amp; Voice</label>
     <div class="row" style="margin-top:0">
       <select id="modelSelect">
+        <option value="gemini-live-duplex-1" selected>gemini-live-duplex-1 (Full-Duplex • الأساسية)</option>
         <option value="gemini-live-1">gemini-live-1 (Live Interactions • 70+ Lang + Tools)</option>
-        <option value="gemini-live-duplex-1" selected>gemini-live-duplex-1 (Full-Duplex • Natural Overlap)</option>
         <option value="models/gemini-4-live">gemini-4-live (BidiGenerateContent Fallback)</option>
       </select>
       <select id="voiceSelect">
@@ -136,7 +136,7 @@
       </select>
     </div>
 
-    <label><input id="proactiveOn" type="checkbox" checked style="width:auto"> الأستاذ يبادر بالكلام إذا طال الصمت</label>
+    <label><input id="proactiveOn" type="checkbox" checked style="width:auto"> الأستاذ يبادر بالكلام إذا طال الصمت (Live 1 / 4)</label>
     <label><input id="echoShieldOn" type="checkbox" checked style="width:auto"> حماية الصدى مع المقاطعة الفورية (Barge-In)</label>
 
     <div class="row">
@@ -233,7 +233,7 @@
     import * as SparkMod from '@sparkjsdev/spark';
     import { VFXManager } from './vfx.js';
     import { InteractiveWorld } from './interactive.js';
-    import { TeacherController } from './teacher.js?v=4';
+    import { TeacherController } from './teacher.js';
 
     const STORE_KEY = 'vr_teacher_settings_v1';
     const savedCfg = (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } })();
@@ -243,7 +243,10 @@
       skeletonPath: 'models/skeleton.glb',
       teacherVsplatPath: 'models/teacher.vsplat',
       geminiProxyWsUrl: savedCfg.proxyWsUrl || '',
-      geminiApiKey: savedCfg.apiKey || ''
+      geminiApiKey: savedCfg.apiKey || '',
+      model: savedCfg.model || 'gemini-live-duplex-1',
+      voice: savedCfg.voice || 'Fola',
+      lesson: savedCfg.lesson || 'phys_volume'
     };
 
     const canvas = document.querySelector('#view');
@@ -270,6 +273,9 @@
         repoBaseUrl: document.querySelector('#repoUrlInput').value.trim() || './',
         proxyWsUrl: document.querySelector('#proxyUrlInput').value.trim(),
         apiKey: document.querySelector('#apiKeyInput').value.trim(),
+        model: document.querySelector('#modelSelect').value || 'gemini-live-duplex-1',
+        voice: document.querySelector('#voiceSelect').value || 'Fola',
+        lesson: document.querySelector('#lessonSelect').value || 'phys_volume',
         spzTransform
       };
       localStorage.setItem(STORE_KEY, JSON.stringify(obj));
@@ -369,14 +375,12 @@
           `You are a cheerful Algerian teacher for a 1st-year middle school (1AM) child in a 3D classroom. Lesson: ${currentTopic}.`,
           `ALWAYS speak simple Algerian Arabic (Darja), never English, unless the lesson is English or French.`,
           glbHint,
-          `Rules:`,
-          `Teach in small new steps and never say the same sentence or ask the same question twice.`,
-          `If you did not ask a question, do not wait: keep teaching. Wait only for an answer to your question.`,
-          `For each new idea call board_card. Every few ideas call board_quiz, then wait for the answer. Use show_demo for water, cloth or drawing in the air.`,
-          `Stop as soon as the child speaks.`,
-          `1. One or two short sentences, then stop and listen. Never repeat yourself.`,
-          `2. Whenever you name a thing the child can see, or the child asks to see it, you MUST call create_3d_object (English concept, 3-6 simple parts). Never claim you showed something without calling the tool.`,
-          `3. Write key words on the board with write_board in Arabic.`,
+          `Strict anti-repetition & flow rules:`,
+          `1. Say ONLY ONE or TWO short new sentences per turn, then wait silently for the child. NEVER repeat a greeting, question, or sentence you already said.`,
+          `2. When the child answers or stays silent after an explanation, advance to the NEXT step of the lesson instead of repeating yourself.`,
+          `3. Stop speaking immediately whenever the child interrupts or speaks.`,
+          `4. Whenever you show or name a 3D concept (or the child asks to see one), call create_3d_object (English concept, 3-6 simple parts). Never claim you showed an object without calling the tool.`,
+          `5. Write short Arabic keywords on the board using write_board or board_card.`,
           lessonsRawText ? '\n' + lessonsRawText.slice(0, 1000) : ''
         ].filter(Boolean).join('\n');
       }
@@ -386,7 +390,7 @@
         `الدرس الآن: ${currentTopic}.`,
         glbHint,
         `قواعد إلزامية:`,
-        `لا تكرر أبداً جملة أو تحية أو مثالاً سبق. كل جواب يقدّم الدرس خطوة جديدة.`,
+        `لا تكرر أبداً جملة أو تحية أو سؤالاً أو مثالاً سبق. كل جواب يقدّم الدرس خطوة جديدة فقط.`,
         `1. تكلم باللهجة الجزائرية البسيطة والمرحة. كلامك قصير ومباشر (جملة أو جملتان فقط، وممنوع تكرار نفس الكلام!). بعد كلامك اسكت فوراً لتسمع التلميذ.`,
         `2. استدعِ الأدوات أولاً ثم تكلم مرة واحدة باختصار.`,
         `3. الكتابة على السبورة (write_board) باللغة العربية دائماً (ما عدا الإنجليزية/الفرنسية للمفردات الأجنبية).`,
@@ -658,7 +662,7 @@
             if (args.mode === 'clear') world.smartboard.clear(args.title || 'السبورة الذكية', args.lines || []);
             else if (args.mode === 'formula') world.smartboard.drawFormula(args.formula || '', args.subtitle || '');
             else world.smartboard.write(args.title || currentTopic, args.lines || []);
-            teacher.focusBoard(world.smartboard.getWorldPoint(0, 0.1), 3.0);
+            teacher.focusBoard(world.smartboard.getWorldPoint(0, 0.1), 2.5);
             return { ok: true };
           }
           case 'board_card': return boardShow(args.title, args.points, args.picture);
@@ -740,8 +744,8 @@
 
       async connect({ proxyWsUrl, apiKey, model, voice, systemInstruction }) {
         this.disconnect();
-        this.modelId = model.replace(/^models\//, '');
-        const useInteractions = !proxyWsUrl && (this.modelId === 'gemini-live-1' || this.modelId === 'gemini-live-duplex-1');
+        this.modelId = (model || 'gemini-live-duplex-1').replace(/^models\//, '');
+        const useInteractions = !proxyWsUrl && (this.modelId === 'gemini-live-duplex-1' || this.modelId === 'gemini-live-1');
         this.mode = useInteractions ? 'interactions' : 'bidi';
 
         if (!proxyWsUrl && !apiKey) throw new Error('أدخل Gemini API Key أو Proxy URL في Tools واضغط حفظ.');
@@ -751,21 +755,18 @@
           try {
             await this._connectLiveInteractions({ apiKey, model: this.modelId, voice, systemInstruction });
           } catch (e) {
-            if (this.modelId === 'gemini-live-duplex-1' || !/429|quota|rate.?limit|RESOURCE_EXHAUSTED/i.test(e.message)) {
-              appendTranscript('System', `[${this.modelId} failed: ${e.message}]`, true);
-              say(`${this.modelId}: ${e.message}`);
+            if (/429|quota|rate.?limit|RESOURCE_EXHAUSTED/i.test(e.message) && this.modelId === 'gemini-live-duplex-1') {
+              say('إعادة محاولة الاتصال بـ gemini-live-duplex-1...');
+              await new Promise(r => setTimeout(r, 1500));
+              await this._connectLiveInteractions({ apiKey, model: this.modelId, voice, systemInstruction });
+            } else {
               throw e;
             }
-            appendTranscript('System', `[${this.modelId}: quota reached, using gemini-4-live]`, true);
-            this.ws?.close(1000);
-            this.modelId = 'gemini-4-live'; this.mode = 'bidi';
-            await this._connectBidi({ proxyWsUrl, apiKey, model: this.modelId, voice, systemInstruction });
           }
         } else {
-          await this._connectBidi({ proxyWsUrl, apiKey, model, voice, systemInstruction });
+          await this._connectBidi({ proxyWsUrl, apiKey, model: this.modelId, voice, systemInstruction });
         }
 
-        // Start mic automatically so student can talk right away!
         if (!this.micEnabled) {
           try {
             const ok = await this.toggleMic();
@@ -780,6 +781,10 @@
 
       async _connectLiveInteractions({ apiKey, model, voice, systemInstruction }) {
         const isDuplex = model === 'gemini-live-duplex-1';
+        const speechEntry = isDuplex
+          ? { voice: voice || 'Fola' }
+          : { voice: voice || 'Fola', language: 'ar-XA' };
+
         const body = {
           model,
           store: false,
@@ -787,25 +792,16 @@
           tools: INTERACTIONS_TOOLS,
           generation_config: {
             thinking_level: isDuplex ? 'low' : 'minimal',
-            speech_config: [{
-              voice: voice || 'Fola',
-              language: isDuplex ? 'ar' : 'ar-XA'
-            }],
+            speech_config: [speechEntry],
             audio_config: { input_stream: 'audio/pcm;rate=16000' }
           }
         };
 
-        let createRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        const createRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify(body)
         });
-        if (!createRes.ok && createRes.status === 400 && isDuplex) {
-          delete body.generation_config.speech_config[0].language;
-          createRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body: JSON.stringify(body)
-          });
-        }
         if (!createRes.ok) {
           const errTxt = await createRes.text();
           throw new Error(`Interaction create failed (${createRes.status}): ${errTxt}`);
@@ -842,11 +838,11 @@
             if (msg.event_type === 'interaction.connected') {
               this.setupDone = true;
               this._onConnected();
-              // Continuous zero-PCM keepalive every 100ms when mic isn't sending (vital for Duplex 1!)
+              // Continuous 16 kHz PCM stream keepalive whenever mic isn't actively sending
               const zeroB64 = float32ToBase64PCM16(new Float32Array(1600), 16000, 16000);
               this.keepaliveTimer = setInterval(() => {
                 if (!this.isConnected()) return;
-                if (performance.now() - this.lastAudioPacketSentMs > 400) {
+                if (performance.now() - this.lastAudioPacketSentMs > 120) {
                   this._sendAudioAppend(zeroB64);
                 }
               }, 100);
@@ -916,6 +912,7 @@
         this.awaitingTurnResponse = false;
         lastStudentActivityMs = performance.now();
         lastTeacherEndMs = performance.now();
+        echoShieldUntilMs = 0;
         silenceNudgeCount = 0;
         document.querySelector('#connectLiveBtn').classList.add('active');
         document.querySelector('#connectLiveBtn').textContent = `Live: ${this.modelId}`;
@@ -955,6 +952,7 @@
         const et = ev.event_type;
         if (et === 'output.interrupted') {
           teacher.interruptSpeech();
+          echoShieldUntilMs = 0;
           this.awaitingTurnResponse = false;
           markStudentActive();
           return;
@@ -973,9 +971,10 @@
         if (et === 'output.transcript.stop') {
           const tr = this.transcripts.get(ev.transcript_id);
           if (tr && tr.parts.length) {
-            appendTranscript(tr.source === 'user' ? 'التلميذ' : 'الأستاذ', tr.parts.join(''));
-            if (this.isDuplex()) this._ensureVisual(tr.parts.join(''));
-            if (tr.source !== 'user') { this.lastTurn = tr.parts.join(''); teacher.intent = /[؟?]/.test(this.lastTurn) ? 'question' : ''; }
+            const fullTxt = tr.parts.join('');
+            appendTranscript(tr.source === 'user' ? 'التلميذ' : 'الأستاذ', fullTxt);
+            if (this.isDuplex() && tr.source !== 'user') this._ensureVisual(fullTxt);
+            if (tr.source !== 'user') { this.lastTurn = fullTxt; teacher.intent = /[؟?]/.test(fullTxt) ? 'question' : ''; }
           }
           this.transcripts.delete(ev.transcript_id);
           return;
@@ -988,7 +987,7 @@
           }
           await teacher.pushSpeechChunk(base64ToFloat32PCM16(ev.data), this.speechSessionId);
           const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
-          echoShieldUntilMs = performance.now() + remMs + 500;
+          echoShieldUntilMs = performance.now() + remMs + 550;
           return;
         }
         if (et === 'interaction.status_update' && ev.status === 'idle') {
@@ -997,7 +996,7 @@
           this.awaitingTurnResponse = false;
           const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
           lastTeacherEndMs = performance.now() + remMs;
-          echoShieldUntilMs = performance.now() + remMs + 550;
+          echoShieldUntilMs = performance.now() + remMs + 600;
           return;
         }
         if (et === 'function_call') {
@@ -1026,6 +1025,7 @@
         if (sc) {
           if (sc.interrupted) {
             teacher.interruptSpeech();
+            echoShieldUntilMs = 0;
             this.awaitingTurnResponse = false;
             markStudentActive();
           }
@@ -1047,7 +1047,7 @@
               }
               await teacher.pushSpeechChunk(base64ToFloat32PCM16(part.inlineData.data), this.speechSessionId);
               const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
-              echoShieldUntilMs = performance.now() + remMs + 500;
+              echoShieldUntilMs = performance.now() + remMs + 550;
             }
           }
           if (sc.turnComplete) {
@@ -1056,7 +1056,7 @@
             this.awaitingTurnResponse = false;
             const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
             lastTeacherEndMs = performance.now() + remMs;
-            echoShieldUntilMs = performance.now() + remMs + 550;
+            echoShieldUntilMs = performance.now() + remMs + 600;
           }
         }
         if (msg.toolCall?.functionCalls?.length) {
@@ -1107,7 +1107,7 @@
 
       sendTextTurn(text) {
         if (!this.isConnected() || !text) return;
-        if (this.isDuplex()) return; // Duplex 1 is audio+video only (no mid-session text turns)
+        if (this.isDuplex()) return; // Duplex 1 is audio+video only
         this.awaitingTurnResponse = true; this.sentAtMs = performance.now();
         if (this.mode === 'interactions') {
           this.ws.send(JSON.stringify({ event_type: 'input', content: [{ type: 'text', text }] }));
@@ -1133,31 +1133,40 @@
         const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
         await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
         const proc = new AudioWorkletNode(ctx, 'mic');
-        let echoFloor = 0.01, loud = 0;
+        let echoFloor = 0.012, loud = 0;
         const preroll = [];
         let noise = 0.008, voiced = 0;
+        let silenceFrameB64 = null;
 
         proc.port.onmessage = ev => {
           if (!this.isConnected() || !this.micEnabled) return;
           const now = performance.now(), samples = ev.data;
+          if (!silenceFrameB64) silenceFrameB64 = float32ToBase64PCM16(new Float32Array(samples.length), ctx.sampleRate, 16000);
           let sq = 0;
           for (let i = 0; i < samples.length; i += 4) sq += samples[i] * samples[i];
           const rms = Math.sqrt(sq / (samples.length / 4));
           const b64 = float32ToBase64PCM16(samples, ctx.sampleRate, 16000);
           const shield = document.querySelector('#echoShieldOn').checked;
-          if (teacher.isAudioPlaying()) {
+          const inPlaybackOrTail = teacher.isAudioPlaying() || now < echoShieldUntilMs;
+
+          if (inPlaybackOrTail) {
             preroll.push(b64); if (preroll.length > 8) preroll.shift();
-            if (rms > Math.max(shield ? 0.03 : 0.015, echoFloor * 2.2)) loud++;
-            else { loud = 0; echoFloor = echoFloor * 0.95 + rms * 0.05; }
-            if (loud >= 3) { // the child is talking: stop at once and send what they already said
-              loud = 0; this.epoch++; this.dropTurn = this.turnOpen; this.lastAudioInMs = now;
+            const bargeThreshold = Math.max(shield ? 0.042 : 0.018, echoFloor * 2.6);
+            if (rms > bargeThreshold) loud++;
+            else { loud = 0; echoFloor = echoFloor * 0.94 + rms * 0.06; }
+
+            if (loud >= 3) {
+              loud = 0; echoShieldUntilMs = 0;
+              this.epoch++; this.dropTurn = this.turnOpen; this.lastAudioInMs = now;
               teacher.interruptSpeech(); markStudentActive(); this.awaitingTurnResponse = false;
               preroll.splice(0).forEach(p => this._sendAudioAppend(p));
-            } else this._sendAudioAppend(shield ? float32ToBase64PCM16(new Float32Array(samples.length), ctx.sampleRate, 16000) : b64);
+            } else {
+              this._sendAudioAppend(shield ? silenceFrameB64 : b64);
+            }
             return;
           }
+
           loud = 0; preroll.length = 0;
-          // room noise must not count as the child speaking
           noise = rms < noise * 2.5 ? noise * 0.95 + rms * 0.05 : noise * 1.003;
           voiced = rms > Math.max(0.025, noise * 3) ? voiced + 1 : 0;
           if (voiced >= 4) markStudentActive();
@@ -1192,9 +1201,8 @@
     }
 
     const liveClient = new GeminiLiveSession();
-    const diagBox = document.body.appendChild(document.createElement('div'));
-    diagBox.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:9999;background:#000c;color:#7f7;font:11px monospace;padding:6px;max-width:92vw;pointer-events:none;direction:ltr;white-space:pre-wrap';
-    setInterval(() => { diagBox.textContent = teacher.diag(); }, 1000);
+    window.addEventListener('pagehide', () => liveClient.disconnect());
+    window.addEventListener('beforeunload', () => liveClient.disconnect());
 
     const covered = []; let cardAtMs = -1e9;
     function boardShow(title = '', lines = [], picture = '', quiz = false) {
@@ -1228,7 +1236,6 @@
           pts.push(shape === 'wave' ? at(-0.55 + i / n * 0.6, 1.35 + Math.sin(i / n * Math.PI * 4) * 0.09, 0.42)
             : at(-0.28 + Math.cos(a) * 0.2, 1.35 + Math.sin(a) * 0.2, 0.42));
         }
-        // straight edges stay straight: add points along each side
         const dense = n > 10 ? pts : pts.flatMap((p, i) => i < n ? [0, 0.25, 0.5, 0.75].map(f => p.clone().lerp(pts[i + 1], f)) : [p]);
         world.drawAir({ points: dense.map(p => p.toArray()), duration: 3, hold: 8 });
         teacher.drawPath(dense, 3);
@@ -1242,7 +1249,7 @@
     setInterval(() => {
       if (!liveClient.isConnected()) return;
       const last = (liveClient.lastTurn || '').trim();
-      if (last && last !== boardTurn && performance.now() - cardAtMs > 30000) { // the board always shows what was just explained
+      if (last && last !== boardTurn && performance.now() - cardAtMs > 30000) {
         boardTurn = last;
         const lines = (last.match(/.{1,34}(\s|$)|\S+/g) || []).slice(0, 4).map(s => s.trim());
         world.setSmartboardVisible(true); world.smartboard.write(currentTopic, lines);
@@ -1250,9 +1257,9 @@
       if (!document.querySelector('#proactiveOn').checked || liveClient.isDuplex()) return;
       const now = performance.now();
       if (liveClient.awaitingTurnResponse && now - (liveClient.sentAtMs || 0) > 15000) liveClient.awaitingTurnResponse = false;
-      if (teacher.isAudioPlaying() || liveClient.awaitingTurnResponse || liveClient.toolBusy) return;
+      if (teacher.isAudioPlaying() || now < echoShieldUntilMs || liveClient.awaitingTurnResponse || liveClient.toolBusy) return;
       const asked = /[؟?]/.test(last.slice(-80));
-      const wait = silenceNudgeCount >= 10 ? 15000 : asked ? 8000 : 3500;
+      const wait = silenceNudgeCount >= 6 ? 25000 : asked ? 15000 : 12000;
       if (now - Math.max(lastStudentActivityMs, lastTeacherEndMs) < wait) return;
       silenceNudgeCount++; lastTeacherEndMs = now;
       if (asked && silenceNudgeCount === 1) return liveClient.sendTextTurn('[التلميذ لم يجب] أعط تلميحاً قصيراً جديداً.');
@@ -1262,7 +1269,7 @@
       if (kind === 'quiz' || kind === 'exercise') return liveClient.sendTextTurn(`[${kind === 'quiz' ? 'اختبار سريع' : 'تمرين تطبيقي'} رقم ${stepNo}] استدع board_quiz الآن بسؤال جديد ثم انتظر الجواب. ممنوع: ${old}`);
       showDemo(kind, shape);
       liveClient.sendTextTurn(`[أنت الآن تعرض ${NAMES[shape || kind]} أمام التلميذ] اربطها بالدرس بمعلومة جديدة في جملة واحدة. لا تستدع show_demo ولا تعد ما قلته.`);
-    }, 400);
+    }, 500);
 
     // =========================================================================
     // 5. SPZ CLASSROOM ALIGNMENT + UI BINDINGS + AUTO-LOAD
@@ -1331,6 +1338,12 @@
     document.querySelector('#repoUrlInput').value = APP_CONFIG.repoBaseUrl;
     document.querySelector('#proxyUrlInput').value = APP_CONFIG.geminiProxyWsUrl;
     document.querySelector('#apiKeyInput').value = APP_CONFIG.geminiApiKey;
+    document.querySelector('#modelSelect').value = APP_CONFIG.model;
+    document.querySelector('#voiceSelect').value = APP_CONFIG.voice;
+    document.querySelector('#lessonSelect').value = APP_CONFIG.lesson;
+    document.querySelector('#modelSelect').onchange = saveSettings;
+    document.querySelector('#voiceSelect').onchange = saveSettings;
+    document.querySelector('#lessonSelect').onchange = saveSettings;
     applySpzAndBoardTransform();
 
     document.querySelector('#saveKeyBtn').onclick = saveSettings;
@@ -1364,7 +1377,7 @@
         if (liveClient.isConnected()) { liveClient.disconnect(); say('تم قطع الاتصال.'); return; }
         saveSettings();
         await world.initModels();
-        const modelVal = document.querySelector('#modelSelect').value;
+        const modelVal = document.querySelector('#modelSelect').value || 'gemini-live-duplex-1';
         await liveClient.connect({
           proxyWsUrl: document.querySelector('#proxyUrlInput').value.trim(),
           apiKey: document.querySelector('#apiKeyInput').value.trim(),
@@ -1495,7 +1508,7 @@
       camera.getWorldPosition(_camPos);
       teacher.update(dt, elapsed, _camPos);
       world.update(dt, elapsed);
-      for (const rec of world.objects.values()) { // keep objects outside the teacher's body
+      for (const rec of world.objects.values()) {
         if (rec.cloth) { rec.cloth.mesh.userData.body = teacher.root.position; continue; }
         if (rec.grabbedBy || !rec.object) continue;
         const p = rec.object.position, c = teacher.root.position, x = p.x - c.x, z = p.z - c.z, d = Math.hypot(x, z), min = 0.3 + Math.min(0.4, rec.gripRadius || 0.25);
