@@ -124,8 +124,8 @@
     <label>Live Model &amp; Voice</label>
     <div class="row" style="margin-top:0">
       <select id="modelSelect">
-        <option value="gemini-live-1">gemini-live-1 (Live Interactions • 70+ Lang + Tools)</option>
-        <option value="gemini-live-duplex-1" selected>gemini-live-duplex-1 (Full-Duplex • Natural Overlap)</option>
+        <option value="gemini-live-1" selected>gemini-live-1 (Live Interactions • 70+ Lang + Tools)</option>
+        <option value="gemini-live-duplex-1">gemini-live-duplex-1 (Full-Duplex • Natural Overlap)</option>
         <option value="models/gemini-4-live">gemini-4-live (BidiGenerateContent Fallback)</option>
       </select>
       <select id="voiceSelect">
@@ -136,7 +136,7 @@
       </select>
     </div>
 
-    <label><input id="proactiveOn" type="checkbox" style="width:auto"> الأستاذ يبادر بالكلام إذا طال الصمت</label>
+    <label><input id="proactiveOn" type="checkbox" checked style="width:auto"> الأستاذ يبادر بالكلام إذا طال الصمت</label>
     <label><input id="echoShieldOn" type="checkbox" checked style="width:auto"> حماية الصدى مع المقاطعة الفورية (Barge-In)</label>
 
     <div class="row">
@@ -921,6 +921,7 @@
 
       _skipAudio() {
         const now = performance.now();
+        this.turnOpen = true;
         if (this.dropTurn && now - this.lastAudioInMs > 900) this.dropTurn = false;
         this.lastAudioInMs = now;
         return this.dropTurn;
@@ -975,6 +976,7 @@
           return;
         }
         if (et === 'interaction.status_update' && ev.status === 'idle') {
+          this.turnOpen = false; this.dropTurn = false;
           await teacher.finishStreamingSpeech(this.speechSessionId);
           this.awaitingTurnResponse = false;
           const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
@@ -1033,7 +1035,7 @@
             }
           }
           if (sc.turnComplete) {
-            this.dropTurn = false; this.lastTurn = this.turnText; this.turnText = '';
+            this.dropTurn = false; this.turnOpen = false; this.lastTurn = this.turnText; this.turnText = '';
             await teacher.finishStreamingSpeech(this.speechSessionId);
             this.awaitingTurnResponse = false;
             const remMs = teacher.audioCtx ? Math.max(0, (teacher._streamNextPlayTime - teacher.audioCtx.currentTime) * 1000) : 0;
@@ -1090,7 +1092,7 @@
       sendTextTurn(text) {
         if (!this.isConnected() || !text) return;
         if (this.isDuplex()) return; // Duplex 1 is audio+video only (no mid-session text turns)
-        this.awaitingTurnResponse = true;
+        this.awaitingTurnResponse = true; this.sentAtMs = performance.now();
         if (this.mode === 'interactions') {
           this.ws.send(JSON.stringify({ event_type: 'input', content: [{ type: 'text', text }] }));
         } else {
@@ -1115,58 +1117,31 @@
         const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
         await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
         const proc = new AudioWorkletNode(ctx, 'mic');
-        let bargeInStreak = 0;
-        let zeroPacketB64 = null, echoFloor = 0.01, loud = 0;
+        let echoFloor = 0.01, loud = 0;
+        const preroll = [];
 
         proc.port.onmessage = ev => {
           if (!this.isConnected() || !this.micEnabled) return;
-          const now = performance.now();
-          const samples = ev.data;
-          this._sendAudioAppend(float32ToBase64PCM16(samples, ctx.sampleRate, 16000));
-          if (teacher.isAudioPlaying()) {
-            if (rms > Math.max(0.03, echoFloor * 2.5)) loud++;
-            else { loud = 0; echoFloor = echoFloor * 0.95 + rms * 0.05; }
-            if (loud >= 5) {
-              loud = 0; this.epoch++; this.dropTurn = true; this.lastAudioInMs = performance.now();
-              teacher.interruptSpeech(); markStudentActive();
-            }
-          } else loud = 0;
-          let peak = 0;
-          for (let i = 0; i < samples.length; i += 4) peak = Math.max(peak, Math.abs(samples[i]));
-          if (peak > 0.05 && !teacher.isAudioPlaying()) markStudentActive();
-          return;
+          const now = performance.now(), samples = ev.data;
           let sq = 0;
           for (let i = 0; i < samples.length; i += 4) sq += samples[i] * samples[i];
           const rms = Math.sqrt(sq / (samples.length / 4));
-
-          const shieldEnabled = document.querySelector('#echoShieldOn').checked;
-          const teacherTalking = teacher.isAudioPlaying() || now < echoShieldUntilMs;
-
-          if (teacherTalking) {
-            const bargeThreshold = shieldEnabled ? 0.035 : 0.015;
-            if (rms > bargeThreshold) {
-              bargeInStreak++;
-              if (!shieldEnabled || bargeInStreak >= 2) {
-                echoShieldUntilMs = 0;
-                this.awaitingTurnResponse = false;
-                bargeInStreak = 0;
-                markStudentActive();
-                this._sendAudioAppend(float32ToBase64PCM16(samples, ctx.sampleRate, 16000));
-              }
-            } else {
-              bargeInStreak = 0;
-              if (this.isDuplex()) {
-                if (!zeroPacketB64) zeroPacketB64 = float32ToBase64PCM16(new Float32Array(samples.length), ctx.sampleRate, 16000);
-                this._sendAudioAppend(zeroPacketB64);
-              }
-            }
+          const b64 = float32ToBase64PCM16(samples, ctx.sampleRate, 16000);
+          const shield = document.querySelector('#echoShieldOn').checked;
+          if (teacher.isAudioPlaying()) {
+            preroll.push(b64); if (preroll.length > 8) preroll.shift();
+            if (rms > Math.max(shield ? 0.03 : 0.015, echoFloor * 2.2)) loud++;
+            else { loud = 0; echoFloor = echoFloor * 0.95 + rms * 0.05; }
+            if (loud >= 3) { // the child is talking: stop at once and send what they already said
+              loud = 0; this.epoch++; this.dropTurn = this.turnOpen; this.lastAudioInMs = now;
+              teacher.interruptSpeech(); markStudentActive(); this.awaitingTurnResponse = false;
+              preroll.splice(0).forEach(p => this._sendAudioAppend(p));
+            } else this._sendAudioAppend(shield ? float32ToBase64PCM16(new Float32Array(samples.length), ctx.sampleRate, 16000) : b64);
             return;
           }
-
-          bargeInStreak = 0;
-          if (rms > 0.012) markStudentActive();
-          // Stream continuous mic PCM whenever teacher is NOT speaking so quiet voices are NEVER dropped!
-          this._sendAudioAppend(float32ToBase64PCM16(samples, ctx.sampleRate, 16000));
+          loud = 0; preroll.length = 0;
+          if (rms > 0.015) markStudentActive();
+          this._sendAudioAppend(b64);
         };
         source.connect(proc); proc.connect(ctx.destination);
         this.micStream = stream; this.micCtx = ctx; this.micNode = proc; this.micEnabled = true;
@@ -1198,20 +1173,26 @@
 
     const liveClient = new GeminiLiveSession();
 
+    const recentSaid = [];
+    const IDEAS = ['قصة قصيرة', 'لغز', 'لعبة صغيرة', 'مثال من الحياة في الجزائر', 'تجربة تخيلية', 'حركة يقلدها التلميذ'];
     setInterval(() => {
       if (!document.querySelector('#proactiveOn').checked || !liveClient.isConnected() || liveClient.isDuplex()) return;
+      const now = performance.now();
+      if (liveClient.awaitingTurnResponse && now - (liveClient.sentAtMs || 0) > 12000) liveClient.awaitingTurnResponse = false;
       if (teacher.isAudioPlaying() || liveClient.awaitingTurnResponse || liveClient.toolBusy) return;
-      const now = performance.now(), quietSince = Math.max(lastStudentActivityMs, lastTeacherEndMs);
-      const asked = /[؟?]/.test((liveClient.lastTurn || '').slice(-60));
-      const waitMs = silenceNudgeCount >= 4 ? 40000 : asked ? 12000 : 2500;
-      if (now - quietSince >= waitMs) {
-        silenceNudgeCount++;
-        lastTeacherEndMs = now;
-        liveClient.sendTextTurn(asked
-          ? `[التلميذ لم يجب] لا تعد السؤال بنفس الكلمات. أعط تلميحاً جديداً بمثال من الحياة.`
-          : `[واصل الدرس] انتقل إلى الفكرة التالية بمثال أو لعبة جديدة دون تكرار أي جملة قلتها، ثم اسأل سؤالاً.`);
-      }
-    }, 1000);
+      const last = (liveClient.lastTurn || '').trim();
+      if (last && recentSaid.at(-1) !== last) { recentSaid.push(last); if (recentSaid.length > 4) recentSaid.shift(); }
+      const asked = /[؟?]|(قل|قولي|جاوب|عاود|وريني|خمم|خمّم|دورك)/.test(last.slice(-80));
+      const waitMs = silenceNudgeCount >= 12 ? 30000 : asked ? 10000 : 900;
+      if (now - Math.max(lastStudentActivityMs, lastTeacherEndMs) < waitMs) return;
+      const avoid = recentSaid.join(' | ').slice(-500), idea = IDEAS[Math.floor(Math.random() * IDEAS.length)];
+      const text = asked && silenceNudgeCount === 0
+        ? `[التلميذ لم يجب] أعط تلميحاً واحداً جديداً بكلمات مختلفة.`
+        : `[التلميذ ساكت، لا تنتظر] ${asked ? 'أعط الجواب باختصار ثم ' : ''}واصل الدرس بفكرة جديدة على شكل ${idea}.`;
+      silenceNudgeCount++;
+      lastTeacherEndMs = now;
+      liveClient.sendTextTurn(`${text} ممنوع إعادة هذا الكلام: ${avoid}`);
+    }, 300);
 
     // =========================================================================
     // 5. SPZ CLASSROOM ALIGNMENT + UI BINDINGS + AUTO-LOAD
